@@ -1,0 +1,113 @@
+/* Design tokens — Arctic Obsidian Sky, Crystal Silver Frost, Champagne Gold & Boreal Aurora */
+
+@font-face {
+  font-family: "Great Vibes";
+  src: url("./fonts/great-vibes-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  src: url("./fonts/plus-jakarta-sans-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  src: url("./fonts/plus-jakarta-sans-500.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* Palette — deep arctic obsidian void, frost-silver ink, warm starlight gold */
+  --color-paper: oklch(6.5% 0.014 232);
+  --color-paper-2: oklch(12.5% 0.018 228);
+  --color-paper-3: oklch(18% 0.022 224);
+  --color-paper-backdrop: oklch(5% 0.014 232 / 0.74);
+  --color-glass: oklch(13% 0.018 228 / 0.56);
+  --color-glass-hover: oklch(19% 0.022 224 / 0.74);
+  --color-glass-active: oklch(24% 0.026 220 / 0.84);
+  --color-sheet: oklch(10.5% 0.016 230 / 0.94);
+
+  --color-ink: oklch(96.5% 0.008 215);
+  --color-ink-2: oklch(86% 0.014 215);
+  --color-muted: oklch(71% 0.016 215);
+
+  --color-accent: oklch(84% 0.105 80);
+  --color-accent-soft: oklch(84% 0.105 80 / 0.16);
+  --color-accent-ink: oklch(12% 0.016 232);
+  --color-aurora: oklch(76% 0.13 172);
+  --color-danger: oklch(66% 0.17 22);
+  --color-danger-soft: oklch(66% 0.17 22 / 0.16);
+  --color-focus: oklch(86% 0.11 174);
+
+  --color-rule: oklch(94% 0.012 215 / 0.14);
+  --color-rule-strong: oklch(94% 0.012 215 / 0.28);
+
+  /* Polaroid physical card stock (warm cotton ivory) */
+  --color-polaroid: oklch(96.8% 0.010 82);
+  --color-polaroid-ink: oklch(22% 0.014 230);
+  --color-polaroid-muted: oklch(46% 0.016 225);
+  --color-polaroid-rule: oklch(22% 0.014 230 / 0.14);
+  --color-polaroid-well: oklch(92% 0.012 82);
+
+  /* Scrim & selection */
+  --color-scrim-bottom: oklch(6% 0.014 232 / 0.78);
+  --color-scrim-top: oklch(6% 0.014 232 / 0.48);
+  --color-selection: oklch(76% 0.13 172 / 0.30);
+
+  /* Typography */
+  --font-display: "Great Vibes", "Snell Roundhand", "STXingkai", cursive;
+  --font-body: "Plus Jakarta Sans", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif;
+  --font-caption: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
+
+  /* Fixed app-scale type steps (mobile-tuned) */
+  --text-xs: 0.75rem;      /* 12px */
+  --text-sm: 0.8125rem;    /* 13px */
+  --text-base: 0.9375rem;  /* 15px */
+  --text-md: 1.0625rem;    /* 17px */
+  --text-lg: 1.25rem;      /* 20px */
+  --text-display: clamp(2.55rem, 11vw, 3.35rem);
+
+  /* Spacing scale */
+  --space-2xs: 0.25rem;    /* 4px */
+  --space-xs: 0.5rem;      /* 8px */
+  --space-sm: 0.75rem;     /* 12px */
+  --space-md: 1rem;        /* 16px */
+  --space-lg: 1.25rem;     /* 20px */
+  --space-xl: 1.5rem;      /* 24px */
+  --space-2xl: 2rem;       /* 32px */
+
+  /* Radii */
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 24px;
+  --radius-pill: 999px;
+
+  /* Borders & shadows */
+  --rule-hair: 1px;
+  --shadow-polaroid: 0 28px 64px -18px oklch(3% 0.014 232 / 0.88);
+  --shadow-dock: 0 14px 36px -10px oklch(3% 0.014 232 / 0.76);
+  --shadow-text: 0 2px 18px oklch(4% 0.014 232 / 0.92);
+
+  /* Motion */
+  --dur-micro: 130ms;
+  --dur-short: 240ms;
+  --dur-medium: 480ms;
+  --dur-reveal: 900ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Layering */
+  --z-canvas: 1;
+  --z-hud: 10;
+  --z-toast: 20;
+  --z-sheet: 30;
+  --z-lightbox: 40;
+}

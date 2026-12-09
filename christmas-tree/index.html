@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#020408">
+  <meta name="description" content="手机端交互式三维粒子圣诞树与星空拍立得相册，支持粒子逐层构建开场、极光背景、上传上百张照片与手势散开聚合。">
+  <title>Merry Christmas 极光星空圣诞树</title>
+  <script>document.documentElement.classList.add('js');</script>
+  <link rel="stylesheet" href="./styles/app.css">
+</head>
+<body>
+  <main class="app-stage" id="appStage">
+    <!-- Full-bleed 3D WebGL Canvas -->
+    <canvas class="scene-canvas" id="sceneCanvas" aria-label="交互式三维粒子圣诞树与星空相册，可单指旋转、双指张开散开为星空、点击照片查看拍立得"></canvas>
+    <div class="stage-scrim" aria-hidden="true"></div>
+
+    <!-- Top Minimal HUD -->
+    <header class="top-bar">
+      <span class="top-bar__title" id="topYearLabel">2026 圣诞夜</span>
+      <div class="top-bar__right">
+        <span class="countdown-pill" id="countdownText" aria-live="polite">12.25 圣诞快乐</span>
+        <button type="button" class="skip-pill" id="skipIntroBtn">跳过</button>
+        <button
+          type="button"
+          class="icon-chip"
+          id="gestureToggleBtn"
+          aria-label="开启或关闭隔空手势互动"
+          aria-pressed="false"
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 11V6a2 2 0 0 0-4 0v4"></path>
+            <path d="M14 10V4a2 2 0 0 0-4 0v6"></path>
+            <path d="M10 10.5V6a2 2 0 0 0-4 0v8"></path>
+            <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-5.7-2.4L3.4 16a2 2 0 0 1 2.9-2.7L8 15"></path>
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="icon-chip"
+          id="replayIntroBtn"
+          aria-label="重播粒子构建动画"
+          hidden
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+            <path d="M3 3v5h5"></path>
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="icon-chip"
+          id="pauseRotateBtn"
+          aria-label="暂停或继续自动旋转"
+          aria-pressed="false"
+        >
+          <svg id="pauseIcon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="9" y1="6" x2="9" y2="18"></line>
+            <line x1="15" y1="6" x2="15" y2="18"></line>
+          </svg>
+          <svg id="playIcon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+            <polygon points="8 6 19 12 8 18 8 6"></polygon>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Top-Right Air Gesture Skeleton HUD (visible when hand tracking is enabled) -->
+    <aside class="gesture-pip" id="gesturePip" aria-live="polite" hidden>
+      <canvas class="gesture-pip__canvas" id="gestureSkeletonCanvas" width="208" height="156" aria-hidden="true"></canvas>
+      <span class="gesture-pip__status" id="gesturePipStatus">准备手势</span>
+    </aside>
+
+    <!-- Staged Intro Whisper Progress (visible only during particle construction) -->
+    <div class="intro-stage-bar" id="introStageBar" aria-live="polite">
+      <span class="intro-stage-text" id="introStageText">To кимчи</span>
+      <div class="intro-progress-track" aria-hidden="true">
+        <div class="intro-progress-fill" id="introProgressFill"></div>
+      </div>
+    </div>
+
+    <!-- Bottom Greeting + Floating Glass Dock -->
+    <section class="bottom-hud is-intro" id="bottomHud" aria-label="祝福语与主控栏">
+      <div class="greeting-block" id="greetingBlock">
+        <h1 class="greeting-title">Merry<br>Christmas</h1>
+        <p class="greeting-sub" id="greetingSub">致最珍贵的回忆，圣诞快乐</p>
+        <p class="gesture-hint" id="gestureHint">单指旋转，双指张开散成星空，轻点照片放大查看</p>
+      </div>
+
+      <nav class="dock" aria-label="主功能操作栏">
+        <button type="button" class="dock-btn dock-btn--primary" id="modeBtn" aria-pressed="false">
+          <svg id="modeIconScatter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v3"></path>
+            <path d="M12 18v3"></path>
+            <path d="M3 12h3"></path>
+            <path d="M18 12h3"></path>
+            <path d="M5.6 5.6l2.1 2.1"></path>
+            <path d="M16.3 16.3l2.1 2.1"></path>
+            <path d="M18.4 5.6l-2.1 2.1"></path>
+            <path d="M7.7 16.3l-2.1 2.1"></path>
+            <circle cx="12" cy="12" r="2.2"></circle>
+          </svg>
+          <svg id="modeIconTree" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+            <path d="M12 3l5 7h-3l4 6H6l4-6H7l5-7z"></path>
+            <path d="M12 16v5"></path>
+          </svg>
+          <span id="modeBtnLabel">散开</span>
+        </button>
+
+        <button type="button" class="dock-btn" id="uploadBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 15V4"></path>
+            <path d="M7.5 8.5L12 4l4.5 4.5"></path>
+            <path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"></path>
+          </svg>
+          <span>上传</span>
+        </button>
+
+        <button type="button" class="dock-btn" id="albumBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3.5" y="4.5" width="17" height="15" rx="2.5"></rect>
+            <circle cx="9" cy="10" r="1.4"></circle>
+            <path d="M20.5 16l-4.8-4.8a1.2 1.2 0 0 0-1.7 0L7 18.5"></path>
+          </svg>
+          <span class="dock-count" id="albumBtnLabel">相册</span>
+        </button>
+
+        <button type="button" class="dock-btn" id="musicBtn" aria-pressed="false">
+          <svg id="musicOffIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 18V6l11-2v12"></path>
+            <circle cx="6.5" cy="18" r="2.5"></circle>
+            <circle cx="17.5" cy="16" r="2.5"></circle>
+          </svg>
+          <svg id="musicOnIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+            <path d="M9 18V6l11-2v12"></path>
+            <circle cx="6.5" cy="18" r="2.5"></circle>
+            <circle cx="17.5" cy="16" r="2.5"></circle>
+            <path d="M4 9c0-2 1.2-3.5 3-4"></path>
+          </svg>
+          <span id="musicBtnLabel">音乐</span>
+        </button>
+
+        <button type="button" class="dock-btn" id="settingsBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="4" y1="7" x2="20" y2="7"></line>
+            <line x1="4" y1="17" x2="20" y2="17"></line>
+            <circle cx="9" cy="7" r="2.2" fill="currentColor"></circle>
+            <circle cx="15" cy="17" r="2.2" fill="currentColor"></circle>
+          </svg>
+          <span>设置</span>
+        </button>
+      </nav>
+    </section>
+
+    <!-- Hidden Native Mobile Pickers -->
+    <input type="file" id="photoInput" class="sr-only" accept="image/*" multiple>
+    <input type="file" id="audioInput" class="sr-only" accept="audio/*">
+
+    <!-- Batch Upload Progress Pill -->
+    <div class="progress-pill" id="progressPill" role="status" aria-live="polite">
+      <span class="progress-spinner" aria-hidden="true"></span>
+      <span id="progressText">正在导入照片</span>
+    </div>
+
+    <!-- Polaroid Lightbox (Video 00:05–00:07 Focused Photo Card) -->
+    <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="拍立得照片查看器" hidden>
+      <div class="lightbox__header">
+        <span class="lightbox__counter" id="lightboxCounter">1 / 16</span>
+        <button type="button" class="icon-chip" id="closeLightboxBtn" aria-label="关闭照片查看">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="lightbox__stage" id="lightboxStage">
+        <figure class="polaroid-card" id="polaroidCard">
+          <div class="polaroid-frame">
+            <img id="lightboxImg" src="" alt="圣诞记忆照片">
+          </div>
+          <figcaption class="polaroid-caption-row">
+            <span class="polaroid-caption" id="lightboxCaption">雪夜里的暖金色灯光</span>
+            <div class="polaroid-nav-row">
+              <button type="button" class="polaroid-nav-btn" id="prevPhotoBtn" aria-label="上一张照片">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="15 18 9 12 15 6"></polyline>
+                </svg>
+              </button>
+              <button type="button" class="polaroid-nav-btn" id="nextPhotoBtn" aria-label="下一张照片">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="9 18 15 12 9 6"></polyline>
+                </svg>
+              </button>
+            </div>
+          </figcaption>
+        </figure>
+
+        <form class="lightbox__editor" id="captionForm">
+          <label for="captionInput" class="sr-only">编辑照片寄语</label>
+          <input
+            type="text"
+            id="captionInput"
+            class="caption-input"
+            maxlength="32"
+            placeholder="写下这张照片的记忆寄语"
+          >
+          <button type="submit" class="pill-btn pill-btn--primary" id="saveCaptionBtn">保存</button>
+        </form>
+
+        <div class="lightbox__actions">
+          <span class="lightbox__swipe-tip">左右滑动切换照片</span>
+          <button type="button" class="pill-btn pill-btn--ghost" id="deleteSingleBtn">删除此张</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Album Manager Bottom Sheet -->
+    <div class="sheet-backdrop" id="albumSheet" role="dialog" aria-modal="true" aria-labelledby="albumSheetTitle" hidden>
+      <div class="sheet">
+        <div class="sheet__handle" aria-hidden="true"></div>
+        <div class="sheet__header">
+          <div>
+            <h2 class="sheet__title" id="albumSheetTitle">我的圣诞相册</h2>
+            <p class="sheet__subtitle" id="albumSheetSubtitle">当前展示示例照片</p>
+          </div>
+          <button type="button" class="icon-chip" id="closeAlbumBtn" aria-label="关闭相册">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+        <div class="sheet__body">
+          <div class="demo-banner" id="demoBanner">
+            <span>上传你的照片后将自动替换示例画面，支持一次多选上百张并保存在本机。</span>
+          </div>
+          <div class="album-toolbar">
+            <button type="button" class="pill-btn pill-btn--primary" id="albumAddBtn">批量添加照片</button>
+            <button type="button" class="pill-btn pill-btn--ghost" id="clearAllBtn" hidden>清空全部</button>
+          </div>
+          <div class="album-grid" id="albumGrid"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Settings Bottom Sheet -->
+    <div class="sheet-backdrop" id="settingsSheet" role="dialog" aria-modal="true" aria-labelledby="settingsSheetTitle" hidden>
+      <div class="sheet">
+        <div class="sheet__handle" aria-hidden="true"></div>
+        <div class="sheet__header">
+          <div>
+            <h2 class="sheet__title" id="settingsSheetTitle">氛围与交互设置</h2>
+            <p class="sheet__subtitle">所有定制自动保存至本机</p>
+          </div>
+          <button type="button" class="icon-chip" id="closeSettingsBtn" aria-label="关闭设置">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+        <div class="sheet__body">
+          <div class="setting-group">
+            <label class="setting-label" for="greetingInput">底部祝福语</label>
+            <input type="text" id="greetingInput" class="setting-input" maxlength="40" placeholder="致最珍贵的回忆，圣诞快乐">
+          </div>
+
+          <div class="setting-group">
+            <span class="setting-label">星光与极光色调</span>
+            <div class="preset-row" role="group" aria-label="星光与极光色调选择">
+              <button type="button" class="preset-btn" data-palette="aurora" aria-pressed="true">极光银松</button>
+              <button type="button" class="preset-btn" data-palette="champagne" aria-pressed="false">香槟玫瑰</button>
+              <button type="button" class="preset-btn" data-palette="amber" aria-pressed="false">暖冬琥珀</button>
+            </div>
+          </div>
+
+          <div class="setting-group">
+            <div class="setting-row">
+              <div>
+                <div class="setting-label">粒子构建开场动画</div>
+                <div class="setting-desc">重播星尘起风、银枝生长与极光苏醒全过程</div>
+              </div>
+              <button type="button" class="pill-btn pill-btn--ghost" id="settingsReplayBtn">立即重播</button>
+            </div>
+          </div>
+
+          <div class="setting-group">
+            <div class="setting-row">
+              <div>
+                <div class="setting-label">隔空手势互动</div>
+                <div class="setting-desc">开启前置镜头识别张手、握拳、捏合与移动</div>
+              </div>
+              <button type="button" class="switch" id="gestureSwitch" role="switch" aria-checked="false" aria-label="隔空手势互动"></button>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <div class="setting-label">自动缓慢旋转</div>
+                <div class="setting-desc">让圣诞树与星河轻轻转动</div>
+              </div>
+              <button type="button" class="switch" id="autoRotateSwitch" role="switch" aria-checked="true" aria-label="自动缓慢旋转"></button>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <div class="setting-label">飘雪粒子</div>
+                <div class="setting-desc">前景与远景柔和雪花微尘</div>
+              </div>
+              <button type="button" class="switch" id="snowSwitch" role="switch" aria-checked="true" aria-label="飘雪粒子"></button>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <div class="setting-label">夜空流星</div>
+                <div class="setting-desc">定时划过天际的银金色流星</div>
+              </div>
+              <button type="button" class="switch" id="meteorSwitch" role="switch" aria-checked="true" aria-label="夜空流星"></button>
+            </div>
+          </div>
+
+          <div class="setting-group">
+            <div class="setting-row">
+              <div>
+                <div class="setting-label">自定义背景音乐</div>
+                <div class="setting-desc" id="bgmStatusDesc">当前使用内置八音盒旋律</div>
+              </div>
+              <button type="button" class="pill-btn pill-btn--ghost" id="uploadBgmBtn">选择音频</button>
+            </div>
+            <button type="button" class="pill-btn pill-btn--ghost" id="resetBgmBtn" hidden>恢复内置八音盒</button>
+          </div>
+
+          <div class="setting-group">
+            <span class="setting-label">手势互动说明</span>
+            <div class="gesture-list">
+              <div class="gesture-item">
+                <span class="gesture-item__key">隔空张开五指</span>
+                <span class="gesture-item__val">散开圣诞树化作星空</span>
+              </div>
+              <div class="gesture-item">
+                <span class="gesture-item__key">隔空握拳</span>
+                <span class="gesture-item__val">聚合成圣诞树或关闭照片</span>
+              </div>
+              <div class="gesture-item">
+                <span class="gesture-item__key">隔空捏合 / 左右轻移</span>
+                <span class="gesture-item__val">放大中央照片并切换上下张</span>
+              </div>
+              <div class="gesture-item">
+                <span class="gesture-item__key">隔空移动手掌</span>
+                <span class="gesture-item__val">低延迟旋转 3D 视角</span>
+              </div>
+              <div class="gesture-item">
+                <span class="gesture-item__key">触控单指 / 双指</span>
+                <span class="gesture-item__val">旋转视角与散开聚合</span>
+              </div>
+              <div class="gesture-item">
+                <span class="gesture-item__key">轻点照片 / 双击夜空</span>
+                <span class="gesture-item__val">放大拍立得或切换形态</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
