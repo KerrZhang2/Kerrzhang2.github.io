@@ -556,7 +556,7 @@ async function loadCalligraphyFonts() {
       try {
         const face = new FontFace(
           'Marck Script',
-          `url(${s.url}) format("woff2")`,
+          `url("${s.url}") format("woff2")`,
           { weight: '400', style: 'normal', unicodeRange: s.unicodeRange }
         );
         const loaded = await face.load();
@@ -697,8 +697,8 @@ export class ChristmasTreeScene {
     this.pitch = 0.03;
     this.targetPitch = 0.03;
     this.yawVel = 0;
-    this.zoomDist = 16.5;
-    this.targetZoomDist = 16.5;
+    this.zoomDist = 17.8;
+    this.targetZoomDist = 17.8;
 
     this.polaroidMeshes = [];
     this.polaroidTextures = [];
@@ -780,7 +780,7 @@ export class ChristmasTreeScene {
     this.camera.position.set(0, 0.45, this.zoomDist);
 
     this.worldGroup = new THREE.Group();
-    this.worldGroup.position.y = 0.85;
+    this.worldGroup.position.y = 0.12;
     this.scene.add(this.worldGroup);
   }
 
@@ -1454,8 +1454,8 @@ export class ChristmasTreeScene {
     this.targetYaw = 0;
     this.pitch = 0.03;
     this.targetPitch = 0.03;
-    this.zoomDist = 16.5;
-    this.targetZoomDist = 16.5;
+    this.zoomDist = 17.8;
+    this.targetZoomDist = 17.8;
     this.yawVel = 0;
     this.onIntroProgress(0, INTRO_DURATION);
   }
@@ -1465,7 +1465,7 @@ export class ChristmasTreeScene {
     this.introTime = INTRO_DURATION;
     this.introDone = true;
     this.polaroidReveal = 1;
-    this.targetZoomDist = this.isGalaxy ? 13.8 : 16.5;
+    this.targetZoomDist = this.isGalaxy ? 14.0 : 17.8;
     this.onIntroProgress(INTRO_DURATION, INTRO_DURATION);
     this.onIntroComplete();
   }
@@ -1649,7 +1649,7 @@ export class ChristmasTreeScene {
   setMode(galaxy) {
     this.isGalaxy = Boolean(galaxy);
     this.targetMorph = this.isGalaxy ? 1 : 0;
-    this.targetZoomDist = this.isGalaxy ? 13.8 : 16.5;
+    this.targetZoomDist = this.isGalaxy ? 14.0 : 17.8;
     this.onModeChange(this.isGalaxy);
   }
 
@@ -1859,6 +1859,13 @@ export class ChristmasTreeScene {
       }
     }, { passive: false });
 
+    this.canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+    }, false);
+    this.canvas.addEventListener('webglcontextrestored', () => {
+      this.resize();
+    }, false);
+
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(this.canvas.parentElement || this.canvas);
   }
@@ -1911,12 +1918,12 @@ export class ChristmasTreeScene {
     // Silky single-sweep camera motion: gentle push-in as "To кимчи" lifts into the wind ribbon,
     // then effortless pull-back framing the entire top-down sculpted Christmas tree!
     let desiredZoom = this.targetZoomDist;
-    let lookAtY = 0.35 * (1 - this.morph);
+    let lookAtY = 0.15 * (1 - this.morph);
     if (!this.introDone) {
       const wordPush = smoothstep(1.8, 3.3, this.introTime) * (1.0 - smoothstep(3.5, 6.1, this.introTime));
-      desiredZoom = 16.5 - wordPush * 4.6;
+      desiredZoom = 17.8 - wordPush * 4.8;
       const preTreeFocus = 1.0 - smoothstep(3.3, 6.2, this.introTime);
-      lookAtY = 0.85 * preTreeFocus + 0.35 * (1.0 - preTreeFocus);
+      lookAtY = 0.20 * preTreeFocus + 0.15 * (1.0 - preTreeFocus);
     }
 
     const morphLambda = this.isPinching ? 16.0 : 4.2;

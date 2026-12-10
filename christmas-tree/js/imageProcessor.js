@@ -16,35 +16,35 @@ function canvasToBlob(canvas, type = 'image/jpeg', quality = 0.84) {
 }
 
 async function decodeImage(source) {
-  if (typeof createImageBitmap === 'function') {
-    try {
-      const bmp = await createImageBitmap(source, { imageOrientation: 'from-image' });
-      return {
-        source: bmp,
-        width: bmp.width,
-        height: bmp.height,
-        close: () => bmp.close()
-      };
-    } catch {
-      // Fallback below
-    }
-  }
-  const url = source instanceof Blob ? URL.createObjectURL(source) : source;
+  // Use HTMLImageElement directly so iOS 18 Safari CoreGraphics applies portrait EXIF orientation
+  // reliably (avoids iOS 18 WebKit createImageBitmap EXIF rotation bug) and supports URL strings cleanly.
+  const isBlob = source instanceof Blob;
+  const url = isBlob ? URL.createObjectURL(source) : source;
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.decoding = 'async';
-    img.onload = () => {
+    if (!isBlob && typeof url === 'string' && !url.startsWith('data:') && !url.startsWith('blob:')) {
+      img.crossOrigin = 'anonymous';
+    }
+    const finish = () => {
       resolve({
         source: img,
         width: img.naturalWidth || img.width,
         height: img.naturalHeight || img.height,
         close: () => {
-          if (source instanceof Blob) URL.revokeObjectURL(url);
+          if (isBlob) URL.revokeObjectURL(url);
         }
       });
     };
+    img.onload = () => {
+      if (typeof img.decode === 'function') {
+        img.decode().then(finish, finish);
+      } else {
+        finish();
+      }
+    };
     img.onerror = (err) => {
-      if (source instanceof Blob) URL.revokeObjectURL(url);
+      if (isBlob) URL.revokeObjectURL(url);
       reject(err);
     };
     img.src = url;

@@ -123,6 +123,10 @@ export class HandGestureEngine {
     this.stream = null;
     this.active = false;
     this.lastVideoTime = -1;
+    this.lastDetectTs = 0;
+    this.delegateMode = 'GPU';
+    this.detectErrorCount = 0;
+    this.fallingBackToCpu = false;
     this.vfcHandle = null;
     this.timerHandle = null;
 
@@ -174,6 +178,7 @@ export class HandGestureEngine {
         modelAssetPath: modelUrl
       };
       try {
+        this.delegateMode = 'GPU';
         this.landmarker = await HandLandmarker.createFromOptions(vision, {
           baseOptions: { ...baseOpts, delegate: 'GPU' },
           runningMode: 'VIDEO',
@@ -183,6 +188,7 @@ export class HandGestureEngine {
           minTrackingConfidence: 0.60
         });
       } catch {
+        this.delegateMode = 'CPU';
         this.landmarker = await HandLandmarker.createFromOptions(vision, {
           baseOptions: { ...baseOpts, delegate: 'CPU' },
           runningMode: 'VIDEO',
@@ -213,29 +219,44 @@ export class HandGestureEngine {
 
     try {
       this.onStatus('正在启动前置摄像头与手势引擎');
-      const [_, stream] = await Promise.all([
-        this.ensureModel(),
-        navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: {
-            facingMode: 'user',
-            width: { ideal: 320, max: 480 },
-            height: { ideal: 240, max: 360 },
-            frameRate: { ideal: 30, max: 30 }
-          }
-        })
-      ]);
+      // Start model download immediately, while acquiring camera & playing video
+      // right inside the iOS 18 user gesture activation window so video.play() never expires.
+      const modelPromise = this.ensureModel();
+      modelPromise.catch(() => {});
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: {
+          facingMode: 'user',
+          width: { ideal: 320, max: 480 },
+          height: { ideal: 240, max: 360 },
+          frameRate: { ideal: 30, max: 30 }
+        }
+      });
 
       this.stream = stream;
       const video = document.createElement('video');
       video.srcObject = stream;
+      video.autoplay = true;
       video.muted = true;
       video.playsInline = true;
+      video.setAttribute('autoplay', '');
+      video.setAttribute('muted', '');
       video.setAttribute('playsinline', '');
       video.setAttribute('webkit-playsinline', '');
+      // Keep attached to DOM at 1x1 near-zero opacity so iOS 18 Safari/PWA never suspends camera frames
+      video.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0.01;pointer-events:none;z-index:-1;';
+      document.body.appendChild(video);
+      this.video = video;
       await video.play();
 
-      this.video = video;
+      await modelPromise;
+      if (!this.stream || !this.video) return false;
+      if (!this.landmarker) {
+        this.stop();
+        this.onStatus('手势模型载入失败，请稍后重试');
+        return false;
+      }
+
       this.active = true;
       this.resetTracking();
       this.onStatus('手势已就绪，请伸手入镜');
@@ -268,7 +289,11 @@ export class HandGestureEngine {
       this.stream = null;
     }
     if (this.video) {
+      this.video.pause();
       this.video.srcObject = null;
+      if (this.video.parentNode) {
+        this.video.parentNode.removeChild(this.video);
+      }
       this.video = null;
     }
     this.resetTracking();
@@ -420,16 +445,51 @@ export class HandGestureEngine {
     }
   }
 
+  async fallbackToCpuDelegate() {
+    if (this.fallingBackToCpu || this.delegateMode === 'CPU') return;
+    this.fallingBackToCpu = true;
+    try {
+      const wasmRoot = new URL('./vendor/mediapipe/wasm', import.meta.url).href;
+      const modelUrl = new URL('./vendor/mediapipe/hand_landmarker.task', import.meta.url).href;
+      const vision = await FilesetResolver.forVisionTasks(wasmRoot);
+      const prev = this.landmarker;
+      this.landmarker = await HandLandmarker.createFromOptions(vision, {
+        baseOptions: { modelAssetPath: modelUrl, delegate: 'CPU' },
+        runningMode: 'VIDEO',
+        numHands: 1,
+        minHandDetectionConfidence: 0.60,
+        minHandPresenceConfidence: 0.56,
+        minTrackingConfidence: 0.60
+      });
+      this.delegateMode = 'CPU';
+      this.detectErrorCount = 0;
+      if (prev && typeof prev.close === 'function') prev.close();
+    } catch {
+      // Keep running silently if fallback also unavailable
+    } finally {
+      this.fallingBackToCpu = false;
+    }
+  }
+
   processFrame(nowMs) {
     if (!this.active || !this.landmarker || !this.video || this.video.readyState < 2) return;
     const vt = this.video.currentTime;
     if (vt === this.lastVideoTime) return;
     this.lastVideoTime = vt;
 
+    // MediaPipe requires strictly monotonically increasing ms timestamps (guards iOS 18 1ms timer coarsening)
+    const tsMs = Math.max(this.lastDetectTs + 1, Math.round(nowMs || performance.now()));
+    this.lastDetectTs = tsMs;
+
     let result;
     try {
-      result = this.landmarker.detectForVideo(this.video, nowMs);
+      result = this.landmarker.detectForVideo(this.video, tsMs);
+      this.detectErrorCount = 0;
     } catch {
+      this.detectErrorCount++;
+      if (this.detectErrorCount >= 5 && this.delegateMode === 'GPU') {
+        this.fallbackToCpuDelegate();
+      }
       return;
     }
 

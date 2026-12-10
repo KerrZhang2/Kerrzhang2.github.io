@@ -54,8 +54,8 @@ export class ChristmasAudioEngine {
       this.masterGain.gain.value = 0.28;
       this.masterGain.connect(this.ctx.destination);
     }
-    if (this.ctx.state === 'suspended') {
-      this.ctx.resume();
+    if (this.ctx.state !== 'running') {
+      this.ctx.resume().catch(() => {});
     }
   }
 
@@ -120,6 +120,8 @@ export class ChristmasAudioEngine {
       const audio = new Audio(this.customUrl);
       audio.loop = true;
       audio.volume = 0.65;
+      audio.playsInline = true;
+      audio.setAttribute('playsinline', '');
       this.customAudio = audio;
       if (this.isPlaying) {
         clearTimeout(this.timerId);

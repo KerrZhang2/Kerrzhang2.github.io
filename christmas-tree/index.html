@@ -20,11 +20,13 @@
     <canvas class="scene-canvas" id="sceneCanvas" aria-label="交互式三维粒子圣诞树与星空相册，可单指旋转、双指张开散开为星空、点击照片查看拍立得"></canvas>
     <div class="stage-scrim" aria-hidden="true"></div>
 
-    <!-- Top Minimal HUD -->
+    <!-- Top Minimal HUD (left title/countdown stack + right icon controls; center 100% clear for topper star) -->
     <header class="top-bar">
-      <span class="top-bar__title" id="topYearLabel">2026 圣诞夜</span>
-      <div class="top-bar__right">
+      <div class="top-bar__meta">
+        <span class="top-bar__title" id="topYearLabel">2026 圣诞夜</span>
         <span class="countdown-pill" id="countdownText" aria-live="polite">12.25 圣诞快乐</span>
+      </div>
+      <div class="top-bar__right">
         <button type="button" class="skip-pill" id="skipIntroBtn">跳过</button>
         <button
           type="button"

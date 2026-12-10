@@ -59,7 +59,7 @@
 
   /* Scrim & selection */
   --color-scrim-bottom: oklch(6% 0.014 232 / 0.78);
-  --color-scrim-top: oklch(6% 0.014 232 / 0.48);
+  --color-scrim-top: oklch(6% 0.014 232 / 0.34);
   --color-selection: oklch(76% 0.13 172 / 0.30);
 
   /* Typography */
@@ -112,8 +112,8 @@
   /* Layering */
   --z-canvas: 1;
   --z-hud: 10;
-  --z-toast: 20;
   --z-sheet: 30;
   --z-lightbox: 40;
+  --z-toast: 45;
   --z-pip: 50;
 }

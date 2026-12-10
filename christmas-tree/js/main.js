@@ -1022,6 +1022,12 @@ window.addEventListener('pageshow', () => {
   syncStandaloneViewport();
   window.setTimeout(syncStandaloneViewport, 160);
 }, { passive: true });
+document.addEventListener('focusout', () => {
+  window.setTimeout(syncStandaloneViewport, 120);
+}, { passive: true });
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', syncStandaloneViewport, { passive: true });
+}
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) {
     syncStandaloneViewport();
