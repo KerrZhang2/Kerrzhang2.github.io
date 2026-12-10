@@ -153,6 +153,12 @@ export class HandGestureEngine {
     this.candidateGesture = 'none';
     this.candidateFrames = 0;
     this.lostFrames = 0;
+
+    // Anti-false-pinch guards (prevents fist -> open palm transitions from falsely popping photos)
+    this.fistGuardUntil = 0;
+    this.prevPinchRatio = null;
+    this.prevPinchTimeSec = null;
+    this.cleanOpenFrames = 0;
   }
 
   async ensureModel() {
@@ -295,6 +301,10 @@ export class HandGestureEngine {
     this.lostFrames = 0;
     this.waveFlashUntil = 0;
     this.waveFlashDir = 0;
+    this.fistGuardUntil = 0;
+    this.prevPinchRatio = null;
+    this.prevPinchTimeSec = null;
+    this.cleanOpenFrames = 0;
   }
 
   scheduleNextFrame() {
@@ -431,6 +441,9 @@ export class HandGestureEngine {
       if (this.lostFrames > 6) {
         this.prevPalmX = null;
         this.prevPalmY = null;
+        this.prevPinchRatio = null;
+        this.prevPinchTimeSec = null;
+        this.cleanOpenFrames = 0;
         this.filterX.reset();
         this.filterY.reset();
         this.filterPinch.reset();
@@ -452,10 +465,21 @@ export class HandGestureEngine {
     const tSec = nowMs * 0.001;
     const metricLm = worldLm && worldLm.length >= 21 ? worldLm : lm;
 
-    // 1. Scale-invariant palm baseline & thumb-index pinch ratio
+    // 1. Scale-invariant palm baseline & thumb-index pinch ratio + opening velocity
     const palmSize = Math.max(0.025, dist3(metricLm[0], metricLm[9]));
-    const rawPinchRatio = dist3(metricLm[4], metricLm[8]) / palmSize;
+    const dThumbIndexTip = dist3(metricLm[4], metricLm[8]);
+    const dThumbIndexPip = dist3(metricLm[4], metricLm[6]);
+    const dIndexTipWrist = dist3(metricLm[8], metricLm[0]);
+    const rawPinchRatio = dThumbIndexTip / palmSize;
     const pinchRatio = this.filterPinch.filter(rawPinchRatio, tSec);
+
+    let pinchVel = 0;
+    if (this.prevPinchRatio !== null && this.prevPinchTimeSec !== null) {
+      const pDt = Math.max(0.012, tSec - this.prevPinchTimeSec);
+      pinchVel = (pinchRatio - this.prevPinchRatio) / pDt;
+    }
+    this.prevPinchRatio = pinchRatio;
+    this.prevPinchTimeSec = tSec;
 
     // 2. Hybrid angle + distance finger states
     const indexExt = isFingerExtended(metricLm, 5, 6, 8);
@@ -464,28 +488,67 @@ export class HandGestureEngine {
     const pinkyExt = isFingerExtended(metricLm, 17, 18, 20);
     const thumbExt = dist3(metricLm[4], metricLm[17]) / palmSize > 1.05;
 
-    const extCount = (indexExt ? 1 : 0) + (middleExt ? 1 : 0) + (ringExt ? 1 : 0) + (pinkyExt ? 1 : 0);
+    const freeExtCount = (middleExt ? 1 : 0) + (ringExt ? 1 : 0) + (pinkyExt ? 1 : 0);
+    const extCount = (indexExt ? 1 : 0) + freeExtCount;
     const allFourCurled =
       isFingerCurled(metricLm, 6, 8) &&
       isFingerCurled(metricLm, 10, 12) &&
       isFingerCurled(metricLm, 14, 16) &&
       isFingerCurled(metricLm, 18, 20);
 
-    // 3. Classify gesture with generous pinchStay hysteresis (0.62) so waving the
-    //    remaining 3 fingers left/right NEVER accidentally breaks pinch and drops the photo!
+    // Track fist & low-extension transition shield (blocks accidental pinch while uncurling a fist!)
+    const isFistPose = allFourCurled && extCount === 0;
+    if (isFistPose || (!this.isPinching && extCount <= 1 && freeExtCount === 0)) {
+      this.fistGuardUntil = nowMs + 480;
+      this.cleanOpenFrames = 0;
+    } else if (pinchRatio > 0.56 && extCount >= 3) {
+      this.cleanOpenFrames++;
+      // Once hand has clearly opened cleanly for 3 frames, lift any remaining fist guard early
+      if (this.cleanOpenFrames >= 3) {
+        this.fistGuardUntil = 0;
+      }
+    } else {
+      this.cleanOpenFrames = 0;
+    }
+
+    // 3. Precision OK-Pinch Geometry + Anti-Fist-Uncurl Classification:
+    //    True pinch requires:
+    //    - Outside the 480ms post-fist unfolding shield
+    //    - Thumb tip touching index TIP (not crossing over curled index middle joint!)
+    //    - Index fingertip lifted out of palm (not tucked into a fist)
+    //    - At least 2 of the remaining 3 free fingers clearly extended (true OK-pinch pose)
+    //    - Fingers NOT actively springing apart (pinchVel <= 0.40)
+    const tipToTipGeometry =
+      dThumbIndexTip < dThumbIndexPip * 1.15 &&
+      dIndexTipWrist > palmSize * 0.90;
+
     let detected = 'neutral';
-    const pinchEnter = pinchRatio < 0.36 && !allFourCurled;
-    const pinchStay = this.isPinching && pinchRatio < 0.62 && !allFourCurled;
+    const pinchEnter =
+      !this.isPinching &&
+      nowMs >= this.fistGuardUntil &&
+      pinchRatio < 0.32 &&
+      pinchVel <= 0.40 &&
+      freeExtCount >= 2 &&
+      tipToTipGeometry;
+
+    // Generous pinchStay hysteresis preserved so 3-finger photo flipping stays rock-solid!
+    const pinchStay =
+      this.isPinching &&
+      pinchRatio < 0.62 &&
+      !allFourCurled;
 
     if (pinchEnter || pinchStay) {
       detected = 'pinch';
-    } else if (allFourCurled && extCount === 0) {
+    } else if (isFistPose) {
       detected = 'fist';
-    } else if (extCount >= 4 || (extCount >= 3 && thumbExt && pinchRatio > 0.56)) {
+    } else if (extCount >= 4 || (extCount >= 3 && thumbExt && pinchRatio > 0.52)) {
       detected = 'open';
     }
 
-    // 4. Fast stability debounce (2 frames ~60ms to enter pinch; 3 frames ~90ms to exit pinch or switch mode)
+    // 4. Asymmetric fast debounce:
+    //    - Open Palm & Fist respond ultra-fast (2 frames ~60ms) so fist->open beats any transient
+    //    - Pinch entry requires 4 deliberate frames (~120ms) so momentary crossing NEVER triggers
+    //    - Pinch exit requires 3 frames (~90ms) so 3-finger waving stays steady
     if (detected === this.candidateGesture) {
       this.candidateFrames++;
     } else {
@@ -493,7 +556,12 @@ export class HandGestureEngine {
       this.candidateFrames = 1;
     }
 
-    const neededFrames = (detected === 'pinch' && !this.isPinching) ? 2 : 3;
+    let neededFrames = 2;
+    if (detected === 'pinch' && !this.isPinching) {
+      neededFrames = 4;
+    } else if (this.isPinching && detected !== 'pinch') {
+      neededFrames = 3;
+    }
     if (this.candidateFrames >= neededFrames && detected !== this.currentGesture) {
       const prev = this.currentGesture;
       this.currentGesture = detected;
