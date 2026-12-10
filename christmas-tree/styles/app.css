@@ -4,13 +4,13 @@
 @import "./tokens.css";
 @import "./base.css";
 
-/* Mobile-only full-bleed stage pinned to real viewport (prevents iOS PWA 100dvh downward shift) */
+/* Mobile-only full-bleed stage pinned cleanly to viewport edges */
 .app-stage {
   position: fixed;
   inset: 0;
   width: 100%;
   max-width: 480px;
-  height: var(--app-height, 100%);
+  height: 100%;
   margin-inline: auto;
   overflow: hidden;
   background-color: var(--color-paper);

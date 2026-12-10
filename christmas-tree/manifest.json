@@ -1,6 +1,6 @@
 {
-  "name": "Merry Christmas 极光星空圣诞树",
-  "short_name": "圣诞树",
+  "name": "Merry Christmas",
+  "short_name": "Merry Christmas",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

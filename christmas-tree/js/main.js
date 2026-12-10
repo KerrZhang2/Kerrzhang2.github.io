@@ -999,46 +999,15 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-// iOS Home-Screen PWA Standalone Viewport & Safe-Area Healer
-// Eliminates the intermittent WebKit bug where standalone launch pushes the WebView down by
-// one status-bar height while CSS still applies env(safe-area-inset-top) and clips the bottom HUD.
+// Keep iOS PWA scroll offset pinned at 0 without overriding native env(safe-area-inset-top)
 function syncStandaloneViewport() {
   const activeTag = document.activeElement ? document.activeElement.tagName : '';
   if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
 
-  const rootStyle = document.documentElement.style;
-  const vv = window.visualViewport;
-  const viewH = Math.round(vv ? vv.height : window.innerHeight);
-
-  if (viewH > 0) {
-    rootStyle.setProperty('--app-height', `${viewH}px`);
-  }
-
-  // Clear any transient launch-animation scroll offset
   if (window.scrollY !== 0 || document.documentElement.scrollTop !== 0 || document.body.scrollTop !== 0) {
     window.scrollTo(0, 0);
     document.documentElement.scrollTop = 0;
     document.body.scrollTop = 0;
-  }
-
-  // Detect iOS standalone double-safe-area race:
-  // When iOS WebKit mistakenly places the WebView below the Dynamic Island/status bar in portrait
-  // standalone mode, screen.height - viewH is ~44-70px even though env(safe-area-inset-top) stays ~59px.
-  const isStandalone =
-    window.navigator.standalone === true ||
-    window.matchMedia('(display-mode: standalone)').matches;
-  const isPortrait = viewH > window.innerWidth;
-
-  if (isStandalone && isPortrait && window.screen && window.screen.height) {
-    const screenH = Math.max(window.screen.height, window.screen.width);
-    const missingTopGap = screenH - viewH;
-    if (missingTopGap >= 36 && missingTopGap <= 96) {
-      rootStyle.setProperty('--safe-top', '0px');
-    } else {
-      rootStyle.removeProperty('--safe-top');
-    }
-  } else {
-    rootStyle.removeProperty('--safe-top');
   }
 
   if (scene && typeof scene.resize === 'function') {
@@ -1047,19 +1016,12 @@ function syncStandaloneViewport() {
 }
 
 syncStandaloneViewport();
-window.setTimeout(syncStandaloneViewport, 120);
-window.setTimeout(syncStandaloneViewport, 400);
-window.setTimeout(syncStandaloneViewport, 850);
 window.addEventListener('resize', syncStandaloneViewport, { passive: true });
 window.addEventListener('orientationchange', () => window.setTimeout(syncStandaloneViewport, 150), { passive: true });
 window.addEventListener('pageshow', () => {
   syncStandaloneViewport();
   window.setTimeout(syncStandaloneViewport, 160);
 }, { passive: true });
-if (window.visualViewport) {
-  window.visualViewport.addEventListener('resize', syncStandaloneViewport, { passive: true });
-  window.visualViewport.addEventListener('scroll', syncStandaloneViewport, { passive: true });
-}
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) {
     syncStandaloneViewport();
