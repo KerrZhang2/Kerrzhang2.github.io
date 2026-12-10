@@ -2,7 +2,9 @@
 // - Uses locally vendored @mediapipe/tasks-vision (HandLandmarker float16 GPU delegate)
 // - Runs strictly on new 30fps video frames (320x240) via requestVideoFrameCallback so
 //   Three.js renders uninterrupted at locked 120Hz ProMotion between inference frames.
-// - Scale- & tilt-invariant 3D gesture classification + One-Euro adaptive filter + hysteresis.
+// - Pinch-hold (Thumb + Index) opens photo; waving/flicking the remaining 3 free fingers
+//   (Middle, Ring, Pinky) left or right flips cleanly through 100+ photos with zero
+//   accidental bounce-back!
 
 import { FilesetResolver, HandLandmarker } from './vendor/mediapipe/vision_bundle.mjs';
 
@@ -15,7 +17,10 @@ const HAND_CONNECTIONS = [
   [0, 17]
 ];
 
-// Adaptive One-Euro Filter: rock-solid steady when still, <25ms instant response when moving fast!
+// Connection indices belonging to the 3 free page-turn fingers (Middle, Ring, Pinky)
+const FREE_FINGER_INDICES = new Set([9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+
+// Adaptive One-Euro Filter: rock-solid steady when still, <25ms instant response when flicking fast
 class OneEuroFilter {
   constructor(minCutoff = 1.6, beta = 0.045, dCutoff = 1.0) {
     this.minCutoff = minCutoff;
@@ -71,7 +76,7 @@ function dist2(a, b) {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
-// Angle + radial hybrid finger extension check (accurate even when hand tilts toward/away from phone)
+// Angle + radial hybrid finger extension check (accurate even when hand tilts)
 function isFingerExtended(lm, mcpIdx, pipIdx, tipIdx) {
   const wrist = lm[0];
   const mcp = lm[mcpIdx];
@@ -82,7 +87,6 @@ function isFingerExtended(lm, mcpIdx, pipIdx, tipIdx) {
   const dPip = dist3(pip, wrist);
   if (dTip <= dPip * 1.12) return false;
 
-  // Segment dot product checks straightness
   const v1x = pip.x - mcp.x;
   const v1y = pip.y - mcp.y;
   const v1z = (pip.z || 0) - (mcp.z || 0);
@@ -122,15 +126,26 @@ export class HandGestureEngine {
     this.vfcHandle = null;
     this.timerHandle = null;
 
-    // One-Euro filters for ultra-clean, zero-jitter tracking
+    // One-Euro filters for zero-jitter orbit & ultra-crisp 3-finger wave detection
     this.filterX = new OneEuroFilter(1.8, 0.055, 1.0);
     this.filterY = new OneEuroFilter(1.8, 0.055, 1.0);
     this.filterPinch = new OneEuroFilter(2.6, 0.08, 1.0);
+    this.filterThreeRel = new OneEuroFilter(3.0, 0.14, 1.2);
+    this.filterThreeAbs = new OneEuroFilter(2.6, 0.10, 1.2);
 
     this.prevPalmX = null;
     this.prevPalmY = null;
-    this.pinchOriginX = null;
-    this.lastSwipeAt = 0;
+
+    // 3-Finger Wave State Machine (velocity + excursion + anti-bounce return lock)
+    this.waveRestRel = null;
+    this.waveRestAbs = null;
+    this.prevThreeRel = null;
+    this.prevThreeAbs = null;
+    this.prevWaveTimeSec = null;
+    this.waveCooldownUntil = 0;
+    this.lastWaveDir = 0;
+    this.waveFlashUntil = 0;
+    this.waveFlashDir = 0;
 
     // Hysteresis & fast debounce state machine
     this.isPinching = false;
@@ -162,7 +177,6 @@ export class HandGestureEngine {
           minTrackingConfidence: 0.60
         });
       } catch {
-        // Automatic CPU WASM fallback if GPU WebGL delegate is unavailable
         this.landmarker = await HandLandmarker.createFromOptions(vision, {
           baseOptions: { ...baseOpts, delegate: 'CPU' },
           runningMode: 'VIDEO',
@@ -192,7 +206,6 @@ export class HandGestureEngine {
     }
 
     try {
-      // Load model and request compact low-latency 320x240@30fps front camera in parallel!
       this.onStatus('正在启动前置摄像头与手势引擎');
       const [_, stream] = await Promise.all([
         this.ensureModel(),
@@ -219,7 +232,7 @@ export class HandGestureEngine {
       this.video = video;
       this.active = true;
       this.resetTracking();
-      this.onStatus('手势已就绪，请将手放入画面');
+      this.onStatus('手势已就绪，请伸手入镜');
       this.scheduleNextFrame();
       return true;
     } catch (err) {
@@ -256,19 +269,32 @@ export class HandGestureEngine {
     this.clearSkeleton();
   }
 
+  resetWaveState() {
+    this.filterThreeRel.reset();
+    this.filterThreeAbs.reset();
+    this.waveRestRel = null;
+    this.waveRestAbs = null;
+    this.prevThreeRel = null;
+    this.prevThreeAbs = null;
+    this.prevWaveTimeSec = null;
+    this.lastWaveDir = 0;
+  }
+
   resetTracking() {
     this.lastVideoTime = -1;
     this.filterX.reset();
     this.filterY.reset();
     this.filterPinch.reset();
+    this.resetWaveState();
     this.prevPalmX = null;
     this.prevPalmY = null;
-    this.pinchOriginX = null;
     this.isPinching = false;
     this.currentGesture = 'none';
     this.candidateGesture = 'none';
     this.candidateFrames = 0;
     this.lostFrames = 0;
+    this.waveFlashUntil = 0;
+    this.waveFlashDir = 0;
   }
 
   scheduleNextFrame() {
@@ -279,11 +305,108 @@ export class HandGestureEngine {
         this.scheduleNextFrame();
       });
     } else {
-      // Fallback 30Hz poll gated on video.currentTime so duplicate frames are never re-inferred
       this.timerHandle = window.setTimeout(() => {
         this.processFrame(performance.now());
         this.scheduleNextFrame();
       }, 33);
+    }
+  }
+
+  /**
+   * Detects crisp left/right waves of the 3 free fingers (Middle[12], Ring[16], Pinky[20])
+   * while Thumb[4] + Index[8] remain pinched together.
+   * Uses BOTH:
+   *  - Relative deflection of the 3 fingertips against the pinched thumb+index & wrist anchor
+   *    (works even when your palm stays completely stationary in center frame!)
+   *  - Fast lateral flick velocity of the 3 fingertips
+   * Includes smart return-drift tracking so relaxing your fingers back to center NEVER
+   * triggers an accidental opposite-direction flip.
+   */
+  updateThreeFingerWave(lm, nowMs, tSec) {
+    // Mirrored selfie X coordinates (right movement = positive X)
+    const threeTipsX = 1 - (lm[12].x + lm[16].x + lm[20].x) / 3;
+    const anchorX = 1 - (lm[0].x * 0.45 + lm[4].x * 0.275 + lm[8].x * 0.275);
+    const palm2D = Math.max(0.06, dist2(lm[0], lm[9]));
+
+    // Normalized 3-finger deflection relative to pinch/wrist (scale-invariant!)
+    const rawRel = (threeTipsX - anchorX) / palm2D;
+    const smoothRel = this.filterThreeRel.filter(rawRel, tSec);
+    const smoothAbs = this.filterThreeAbs.filter(threeTipsX, tSec);
+
+    if (this.waveRestRel === null || this.prevWaveTimeSec === null) {
+      this.waveRestRel = smoothRel;
+      this.waveRestAbs = smoothAbs;
+      this.prevThreeRel = smoothRel;
+      this.prevThreeAbs = smoothAbs;
+      this.prevWaveTimeSec = tSec;
+      return;
+    }
+
+    const dt = Math.max(0.012, tSec - this.prevWaveTimeSec);
+    const velRel = (smoothRel - this.prevThreeRel) / dt; // palm-widths / sec
+    const velAbs = (smoothAbs - this.prevThreeAbs) / dt; // screen-widths / sec
+
+    const dispRel = smoothRel - this.waveRestRel;
+    const dispAbs = smoothAbs - this.waveRestAbs;
+
+    this.prevThreeRel = smoothRel;
+    this.prevThreeAbs = smoothAbs;
+    this.prevWaveTimeSec = tSec;
+
+    // Gentle baseline adaptation while fingers are moving slowly (re-centers rest pose naturally!)
+    if (Math.abs(velRel) < 0.65 && Math.abs(velAbs) < 0.20) {
+      this.waveRestRel += (smoothRel - this.waveRestRel) * 0.14;
+      this.waveRestAbs += (smoothAbs - this.waveRestAbs) * 0.14;
+      // Clear bounce-back direction guard once fingers settle near rest
+      if (nowMs > this.waveCooldownUntil) {
+        this.lastWaveDir = 0;
+      }
+    }
+
+    if (nowMs < this.waveCooldownUntil) return;
+
+    // Trigger Condition A: Crisp 3-finger lateral wave/tilt relative to pinched thumb+index
+    // (fast flick velocity + clear directional deflection in same direction)
+    const relFlickRight = dispRel > 0.18 && velRel > 1.25;
+    const relFlickLeft = dispRel < -0.18 && velRel < -1.25;
+
+    // Trigger Condition B: Clear sustained 3-finger sway/lean (even if moved smoothly, not snapped!)
+    const relSwayRight = dispRel > 0.34 && velRel > 0.25;
+    const relSwayLeft = dispRel < -0.34 && velRel < -0.25;
+
+    // Trigger Condition C: Crisp 3-fingertip lateral flick in screen space (handles natural wrist wave)
+    const absFlickRight = dispAbs > 0.048 && velAbs > 0.52;
+    const absFlickLeft = dispAbs < -0.048 && velAbs < -0.52;
+
+    let dir = 0;
+    if (relFlickRight || relSwayRight || absFlickRight) dir = 1;
+    else if (relFlickLeft || relSwayLeft || absFlickLeft) dir = -1;
+
+    if (dir !== 0) {
+      // Anti-bounce guard: right after flicking right (+1), moving fingers back left (-1)
+      // to neutral requires a noticeably stronger intentional opposite flick within 750ms
+      const isReturnBounce =
+        this.lastWaveDir !== 0 &&
+        dir === -this.lastWaveDir &&
+        nowMs < this.waveCooldownUntil + 420 &&
+        Math.abs(velRel) < 2.6 &&
+        Math.abs(velAbs) < 0.95;
+
+      if (isReturnBounce) {
+        this.waveRestRel = smoothRel;
+        this.waveRestAbs = smoothAbs;
+        return;
+      }
+
+      this.lastWaveDir = dir;
+      this.waveCooldownUntil = nowMs + 380;
+      this.waveRestRel = smoothRel;
+      this.waveRestAbs = smoothAbs;
+      this.waveFlashDir = dir;
+      this.waveFlashUntil = nowMs + 520;
+
+      this.onStateChange('pinch', dir > 0 ? '三指右挥 下一张' : '三指左挥 上一张');
+      this.onPinchSwipe(dir);
     }
   }
 
@@ -305,12 +428,13 @@ export class HandGestureEngine {
 
     if (!lm || lm.length < 21) {
       this.lostFrames++;
-      if (this.lostFrames > 5) {
+      if (this.lostFrames > 6) {
         this.prevPalmX = null;
         this.prevPalmY = null;
         this.filterX.reset();
         this.filterY.reset();
         this.filterPinch.reset();
+        this.resetWaveState();
         if (this.isPinching) {
           this.isPinching = false;
           this.onPinchRelease();
@@ -328,7 +452,7 @@ export class HandGestureEngine {
     const tSec = nowMs * 0.001;
     const metricLm = worldLm && worldLm.length >= 21 ? worldLm : lm;
 
-    // 1. Scale-invariant palm baseline
+    // 1. Scale-invariant palm baseline & thumb-index pinch ratio
     const palmSize = Math.max(0.025, dist3(metricLm[0], metricLm[9]));
     const rawPinchRatio = dist3(metricLm[4], metricLm[8]) / palmSize;
     const pinchRatio = this.filterPinch.filter(rawPinchRatio, tSec);
@@ -347,20 +471,21 @@ export class HandGestureEngine {
       isFingerCurled(metricLm, 14, 16) &&
       isFingerCurled(metricLm, 18, 20);
 
-    // 3. Classify gesture with hysteresis (prevents flicker between pinch, fist, and open palm!)
+    // 3. Classify gesture with generous pinchStay hysteresis (0.62) so waving the
+    //    remaining 3 fingers left/right NEVER accidentally breaks pinch and drops the photo!
     let detected = 'neutral';
-    const pinchEnter = pinchRatio < 0.35 && !allFourCurled;
-    const pinchStay = this.isPinching && pinchRatio < 0.49 && !allFourCurled;
+    const pinchEnter = pinchRatio < 0.36 && !allFourCurled;
+    const pinchStay = this.isPinching && pinchRatio < 0.62 && !allFourCurled;
 
     if (pinchEnter || pinchStay) {
       detected = 'pinch';
     } else if (allFourCurled && extCount === 0) {
       detected = 'fist';
-    } else if (extCount >= 4 || (extCount >= 3 && thumbExt && pinchRatio > 0.52)) {
+    } else if (extCount >= 4 || (extCount >= 3 && thumbExt && pinchRatio > 0.56)) {
       detected = 'open';
     }
 
-    // 4. Fast stability debounce (2 frames ~60ms for pinch, 3 frames ~90ms for open/fist)
+    // 4. Fast stability debounce (2 frames ~60ms to enter pinch; 3 frames ~90ms to exit pinch or switch mode)
     if (detected === this.candidateGesture) {
       this.candidateFrames++;
     } else {
@@ -368,21 +493,23 @@ export class HandGestureEngine {
       this.candidateFrames = 1;
     }
 
-    const neededFrames = detected === 'pinch' ? 2 : 3;
+    const neededFrames = (detected === 'pinch' && !this.isPinching) ? 2 : 3;
     if (this.candidateFrames >= neededFrames && detected !== this.currentGesture) {
       const prev = this.currentGesture;
       this.currentGesture = detected;
 
       if (prev === 'pinch' && detected !== 'pinch') {
         this.isPinching = false;
-        this.pinchOriginX = null;
+        this.resetWaveState();
         this.onPinchRelease();
       }
 
       if (detected === 'pinch') {
         this.isPinching = true;
-        this.pinchOriginX = 1 - lm[9].x; // Mirrored selfie X
-        this.onStateChange('pinch', '捏合 查看照片');
+        this.resetWaveState();
+        // Brief 240ms settle after pinch onset so the closing-finger motion never triggers a false flip
+        this.waveCooldownUntil = nowMs + 240;
+        this.onStateChange('pinch', '捏合 挥三指翻页');
         this.onPinchStart();
       } else if (detected === 'open') {
         this.onStateChange('open', '张开 散开星空');
@@ -395,27 +522,26 @@ export class HandGestureEngine {
       }
     }
 
-    // 5. Continuous One-Euro filtered palm position (mirrored naturally like a selfie mirror!)
-    // Use palm center (average of wrist[0] + middleMCP[9]) for ultra-steady rotation
+    // Restore quiet pinch hint after directional flash completes
+    if (this.isPinching && this.waveFlashUntil > 0 && nowMs > this.waveFlashUntil) {
+      this.waveFlashUntil = 0;
+      this.waveFlashDir = 0;
+      this.onStateChange('pinch', '捏合 挥三指翻页');
+    }
+
+    // 5. Continuous tracking:
+    //    - While pinched: track the 3 free fingers (Middle, Ring, Pinky) for crisp left/right page flipping!
+    //    - Otherwise: track palm center for silky 120Hz 3D orbit!
     const rawX = 1 - (lm[0].x + lm[9].x) * 0.5;
     const rawY = (lm[0].y + lm[9].y) * 0.5;
     const smoothX = this.filterX.filter(rawX, tSec);
     const smoothY = this.filterY.filter(rawY, tSec);
 
     if (this.isPinching) {
-      // Horizontal flick while pinched flips photos cleanly!
-      if (this.pinchOriginX !== null && nowMs - this.lastSwipeAt > 560) {
-        const swipeDx = smoothX - this.pinchOriginX;
-        if (Math.abs(swipeDx) > 0.13) {
-          this.lastSwipeAt = nowMs;
-          this.pinchOriginX = smoothX;
-          this.onPinchSwipe(swipeDx > 0 ? 1 : -1);
-        }
-      }
+      this.updateThreeFingerWave(lm, nowMs, tSec);
     } else if (this.prevPalmX !== null && this.prevPalmY !== null) {
       const dx = smoothX - this.prevPalmX;
       const dy = smoothY - this.prevPalmY;
-      // Micro-deadzone eliminates tiny sensor noise while keeping movement razor-responsive
       if (Math.hypot(dx, dy) > 0.0022) {
         this.onPalmMove(dx, dy);
       }
@@ -425,7 +551,7 @@ export class HandGestureEngine {
     this.prevPalmY = smoothY;
 
     // 6. Render sleek minimalist glowing hand skeleton in PIP canvas
-    this.drawSkeleton(lm, this.currentGesture);
+    this.drawSkeleton(lm, this.currentGesture, nowMs);
   }
 
   clearSkeleton() {
@@ -433,21 +559,19 @@ export class HandGestureEngine {
     this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
   }
 
-  drawSkeleton(lm, gesture) {
+  drawSkeleton(lm, gesture, nowMs) {
     if (!this.ctx || !this.canvas) return;
     const ctx = this.ctx;
     const w = this.canvas.width;
     const h = this.canvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    // Subtle mirror & fit padding so full hand skeleton stays centered inside PIP
     const padX = w * 0.12;
     const padY = h * 0.12;
     const drawW = w - padX * 2;
     const drawH = h - padY * 2;
 
-    const isAccent = gesture === 'pinch' || gesture === 'open' || gesture === 'fist';
-    const boneColor = gesture === 'pinch'
+    const baseColor = gesture === 'pinch'
       ? 'rgba(246, 210, 122, 0.92)'
       : gesture === 'open'
         ? 'rgba(84, 232, 192, 0.90)'
@@ -455,32 +579,50 @@ export class HandGestureEngine {
           ? 'rgba(244, 180, 200, 0.90)'
           : 'rgba(232, 242, 255, 0.72)';
 
-    ctx.lineWidth = isAccent ? 2.2 : 1.7;
-    ctx.lineCap = 'round';
-    ctx.strokeStyle = boneColor;
+    const threeFingerColor = (this.waveFlashUntil > nowMs)
+      ? 'rgba(130, 255, 224, 1.0)'
+      : 'rgba(66, 232, 192, 0.95)';
 
-    ctx.beginPath();
+    ctx.lineCap = 'round';
+
+    // Draw bones (in pinch mode, highlight the 3 free page-turn fingers in aurora-cyan!)
     for (let i = 0; i < HAND_CONNECTIONS.length; i++) {
-      const a = lm[HAND_CONNECTIONS[i][0]];
-      const b = lm[HAND_CONNECTIONS[i][1]];
+      const i0 = HAND_CONNECTIONS[i][0];
+      const i1 = HAND_CONNECTIONS[i][1];
+      const a = lm[i0];
+      const b = lm[i1];
+      const isFreeFingerBone = gesture === 'pinch' && FREE_FINGER_INDICES.has(i0) && FREE_FINGER_INDICES.has(i1);
+
+      ctx.strokeStyle = isFreeFingerBone ? threeFingerColor : baseColor;
+      ctx.lineWidth = isFreeFingerBone ? 2.5 : (gesture === 'neutral' ? 1.7 : 2.1);
+      ctx.beginPath();
       ctx.moveTo(padX + (1 - a.x) * drawW, padY + a.y * drawH);
       ctx.lineTo(padX + (1 - b.x) * drawW, padY + b.y * drawH);
+      ctx.stroke();
     }
-    ctx.stroke();
 
-    // Crisp glowing landmark joints (fingertips highlighted slightly larger)
+    // Draw landmark joints
     for (let i = 0; i < lm.length; i++) {
       const pt = lm[i];
       const x = padX + (1 - pt.x) * drawW;
       const y = padY + pt.y * drawH;
-      const isTip = i === 4 || i === 8 || i === 12 || i === 16 || i === 20;
-      ctx.fillStyle = isTip ? '#ffffff' : boneColor;
-      ctx.beginPath();
-      ctx.arc(x, y, isTip ? 3.0 : 1.8, 0, Math.PI * 2);
-      ctx.fill();
+      const isThreeTip = i === 12 || i === 16 || i === 20;
+      const isPinchTip = i === 4 || i === 8;
+
+      if (gesture === 'pinch' && isThreeTip) {
+        ctx.fillStyle = threeFingerColor;
+        ctx.beginPath();
+        ctx.arc(x, y, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = (isPinchTip || isThreeTip) ? '#ffffff' : baseColor;
+        ctx.beginPath();
+        ctx.arc(x, y, (isPinchTip || isThreeTip) ? 2.9 : 1.7, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
-    // Highlight pinch ring between thumb tip (4) and index tip (8) when pinching
+    // Highlight gold pinch ring between thumb tip (4) and index tip (8)
     if (gesture === 'pinch') {
       const p4x = padX + (1 - lm[4].x) * drawW;
       const p4y = padY + lm[4].y * drawH;
@@ -491,6 +633,22 @@ export class HandGestureEngine {
       ctx.beginPath();
       ctx.arc((p4x + p8x) * 0.5, (p4y + p8y) * 0.5, 7.5, 0, Math.PI * 2);
       ctx.stroke();
+
+      // Subtle directional arc arrow on the PIP when a 3-finger wave fires!
+      if (this.waveFlashUntil > nowMs && this.waveFlashDir !== 0) {
+        const cx = w * 0.5;
+        const cy = h * 0.16;
+        const d = this.waveFlashDir;
+        ctx.strokeStyle = 'rgba(130, 255, 224, 0.96)';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(cx - d * 16, cy);
+        ctx.lineTo(cx + d * 16, cy);
+        ctx.lineTo(cx + d * 9, cy - 5);
+        ctx.moveTo(cx + d * 16, cy);
+        ctx.lineTo(cx + d * 9, cy + 5);
+        ctx.stroke();
+      }
     }
   }
 }

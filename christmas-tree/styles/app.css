@@ -137,7 +137,7 @@
   position: absolute;
   top: calc(env(safe-area-inset-top, 0px) + 60px);
   right: var(--space-lg);
-  z-index: var(--z-hud);
+  z-index: var(--z-pip);
   width: 118px;
   padding: var(--space-2xs);
   border-radius: var(--radius-md);
@@ -481,6 +481,36 @@
   flex-direction: column;
   gap: var(--space-sm);
   touch-action: pan-y;
+}
+
+.polaroid-card.is-flip-next {
+  animation: cardFlipNext var(--dur-short) var(--ease-out);
+}
+
+.polaroid-card.is-flip-prev {
+  animation: cardFlipPrev var(--dur-short) var(--ease-out);
+}
+
+@keyframes cardFlipNext {
+  0% {
+    opacity: 0.45;
+    transform: translateX(28px) rotate(1.6deg) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) rotate(0deg) scale(1);
+  }
+}
+
+@keyframes cardFlipPrev {
+  0% {
+    opacity: 0.45;
+    transform: translateX(-28px) rotate(-1.6deg) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) rotate(0deg) scale(1);
+  }
 }
 
 .polaroid-frame {

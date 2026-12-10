@@ -270,7 +270,7 @@ const handEngine = new HandGestureEngine(gestureSkeletonCanvas, {
   },
   onPinchSwipe(dir) {
     if (!lightbox.hidden && activePhotos.length > 1) {
-      renderLightboxPhoto(currentLightboxIdx + dir);
+      renderLightboxPhoto(currentLightboxIdx + dir, dir);
     }
   },
   onPinchRelease() {
@@ -457,7 +457,7 @@ function revokeLightboxUrl() {
   }
 }
 
-async function renderLightboxPhoto(index) {
+async function renderLightboxPhoto(index, flipDir = 0) {
   if (!activePhotos.length) {
     closeLightbox();
     return;
@@ -465,6 +465,12 @@ async function renderLightboxPhoto(index) {
   const len = activePhotos.length;
   currentLightboxIdx = ((index % len) + len) % len;
   const photo = activePhotos[currentLightboxIdx];
+
+  if (flipDir !== 0) {
+    polaroidCard.classList.remove('is-flip-next', 'is-flip-prev');
+    void polaroidCard.offsetWidth;
+    polaroidCard.classList.add(flipDir > 0 ? 'is-flip-next' : 'is-flip-prev');
+  }
 
   lightboxCounter.textContent = `${currentLightboxIdx + 1} / ${len}`;
   const defaultCap = photo.isDemo ? photo.caption : (photo.caption || '圣诞夜的珍贵瞬间');
@@ -536,7 +542,8 @@ polaroidCard.addEventListener('pointerup', (e) => {
   const dx = e.clientX - swipeStartX;
   const dy = e.clientY - swipeStartY;
   if (Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy) * 1.2) {
-    renderLightboxPhoto(currentLightboxIdx + (dx < 0 ? 1 : -1));
+    const step = dx < 0 ? 1 : -1;
+    renderLightboxPhoto(currentLightboxIdx + step, step);
   }
 });
 
@@ -743,8 +750,8 @@ lightbox.addEventListener('click', (e) => {
   if (e.target === lightbox) closeLightbox();
 });
 
-prevPhotoBtn.addEventListener('click', () => renderLightboxPhoto(currentLightboxIdx - 1));
-nextPhotoBtn.addEventListener('click', () => renderLightboxPhoto(currentLightboxIdx + 1));
+prevPhotoBtn.addEventListener('click', () => renderLightboxPhoto(currentLightboxIdx - 1, -1));
+nextPhotoBtn.addEventListener('click', () => renderLightboxPhoto(currentLightboxIdx + 1, 1));
 
 captionForm.addEventListener('submit', async (e) => {
   e.preventDefault();
