@@ -4,12 +4,13 @@
 @import "./tokens.css";
 @import "./base.css";
 
-/* Mobile-only full-bleed stage (centres cleanly at phone width if previewed on desktop) */
+/* Mobile-only full-bleed stage pinned to real viewport (prevents iOS PWA 100dvh downward shift) */
 .app-stage {
-  position: relative;
+  position: fixed;
+  inset: 0;
   width: 100%;
   max-width: 480px;
-  height: 100dvh;
+  height: var(--app-height, 100%);
   margin-inline: auto;
   overflow: hidden;
   background-color: var(--color-paper);
@@ -47,7 +48,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-sm);
-  padding-top: calc(env(safe-area-inset-top, 0px) + var(--space-md));
+  padding-top: calc(var(--safe-top) + var(--space-md));
   padding-inline: var(--space-lg);
   padding-bottom: var(--space-xs);
   pointer-events: none;
@@ -135,7 +136,7 @@
 /* Minimal Glowing Hand-Skeleton PIP (echoes Video 1 top-right gesture box) */
 .gesture-pip {
   position: absolute;
-  top: calc(env(safe-area-inset-top, 0px) + 60px);
+  top: calc(var(--safe-top) + 60px);
   right: var(--space-lg);
   z-index: var(--z-pip);
   width: 118px;
@@ -179,7 +180,7 @@
   position: absolute;
   left: 0;
   right: 0;
-  bottom: calc(env(safe-area-inset-bottom, 0px) + var(--space-xl));
+  bottom: calc(var(--safe-bottom) + var(--space-xl));
   z-index: var(--z-hud);
   display: flex;
   flex-direction: column;
@@ -230,7 +231,7 @@
   flex-direction: column;
   gap: var(--space-md);
   padding-inline: var(--space-lg);
-  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + var(--space-md));
+  padding-bottom: calc(var(--safe-bottom) + var(--space-md));
   pointer-events: none;
   transition: opacity var(--dur-reveal) var(--ease-out), transform var(--dur-reveal) var(--ease-out);
 }
@@ -371,7 +372,7 @@
 /* Upload Progress Pill */
 .progress-pill {
   position: fixed;
-  top: calc(env(safe-area-inset-top, 0px) + 56px);
+  top: calc(var(--safe-top) + 56px);
   left: 50%;
   z-index: var(--z-toast);
   transform: translate(-50%, -12px);
@@ -423,7 +424,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: calc(env(safe-area-inset-top, 0px) + var(--space-xl)) var(--space-lg) calc(env(safe-area-inset-bottom, 0px) + var(--space-xl));
+  padding: calc(var(--safe-top) + var(--space-xl)) var(--space-lg) calc(var(--safe-bottom) + var(--space-xl));
   background-color: var(--color-paper-backdrop);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
@@ -439,7 +440,7 @@
 
 .lightbox__header {
   position: absolute;
-  top: calc(env(safe-area-inset-top, 0px) + var(--space-md));
+  top: calc(var(--safe-top) + var(--space-md));
   left: var(--space-lg);
   right: var(--space-lg);
   max-width: 440px;
@@ -682,7 +683,7 @@
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   backdrop-filter: blur(24px);
   -webkit-backdrop-filter: blur(24px);
-  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + var(--space-md));
+  padding-bottom: calc(var(--safe-bottom) + var(--space-md));
   transform: translateY(100%);
   transition: transform var(--dur-medium) var(--ease-out);
 }

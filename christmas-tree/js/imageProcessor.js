@@ -32,6 +32,7 @@ async function decodeImage(source) {
   const url = source instanceof Blob ? URL.createObjectURL(source) : source;
   return new Promise((resolve, reject) => {
     const img = new Image();
+    img.decoding = 'async';
     img.onload = () => {
       resolve({
         source: img,
@@ -191,21 +192,31 @@ export async function buildPolaroidAtlases(photos) {
     const slice = capped.slice(a * ATLAS_CAPACITY, (a + 1) * ATLAS_CAPACITY);
     const slots = [];
 
+    // Decode all slice images in parallel for instant startup on mobile 4G/5G
+    const decodedList = await Promise.all(
+      slice.map(async (item) => {
+        if (item.demoCanvas) {
+          return { source: item.demoCanvas, width: item.demoCanvas.width, height: item.demoCanvas.height, close: () => {} };
+        }
+        const src = item.thumbBlob || item.thumbUrl;
+        if (!src) return null;
+        try {
+          return await decodeImage(src);
+        } catch {
+          return null;
+        }
+      })
+    );
+
     for (let i = 0; i < slice.length; i++) {
       const item = slice[i];
       const col = i % ATLAS_GRID;
       const row = Math.floor(i / ATLAS_GRID);
+      const decoded = decodedList[i];
 
-      if (item.demoCanvas) {
-        drawPolaroidTile(ctx, col, row, item.demoCanvas, item.demoCanvas.width, item.demoCanvas.height);
-      } else if (item.thumbBlob) {
-        try {
-          const decoded = await decodeImage(item.thumbBlob);
-          drawPolaroidTile(ctx, col, row, decoded.source, decoded.width, decoded.height);
-          decoded.close();
-        } catch {
-          // Leave clean ivory placeholder if a blob fails
-        }
+      if (decoded) {
+        drawPolaroidTile(ctx, col, row, decoded.source, decoded.width, decoded.height);
+        decoded.close();
       }
 
       slots.push({

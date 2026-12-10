@@ -78,6 +78,7 @@ const closeAlbumBtn = document.getElementById('closeAlbumBtn');
 const albumSheetSubtitle = document.getElementById('albumSheetSubtitle');
 const demoBanner = document.getElementById('demoBanner');
 const albumAddBtn = document.getElementById('albumAddBtn');
+const restorePresetsBtn = document.getElementById('restorePresetsBtn');
 const clearAllBtn = document.getElementById('clearAllBtn');
 const albumGrid = document.getElementById('albumGrid');
 
@@ -96,8 +97,11 @@ const bgmStatusDesc = document.getElementById('bgmStatusDesc');
 // App State
 const audio = new ChristmasAudioEngine();
 const demoPhotos = createDemoPhotos();
-let userPhotos = []; // Persisted in IndexedDB
-let activePhotos = demoPhotos; // Either userPhotos or demoPhotos
+let presetManifest = []; // Loaded from ./photos/manifest.json (26 built-in high-res photos)
+let presetState = { deletedIds: [], captions: {} }; // Persisted edits/deletions per device
+let userPhotos = []; // User-uploaded photos persisted in IndexedDB
+let activePhotos = []; // Merged visible presets + userPhotos (or demo fallback if no manifest)
+const preloadedFullUrls = new Set();
 let currentLightboxIdx = 0;
 let currentLightboxUrl = null;
 let albumThumbUrls = [];
@@ -163,19 +167,46 @@ function hideProgress() {
   progressPill.classList.remove('is-visible');
 }
 
+function getVisiblePresets() {
+  const deleted = new Set(presetState.deletedIds || []);
+  const caps = presetState.captions || {};
+  return presetManifest
+    .filter((item) => !deleted.has(item.id))
+    .map((item) => ({
+      id: item.id,
+      isPreset: true,
+      thumbUrl: item.thumb,
+      fullUrl: item.full,
+      caption: Object.prototype.hasOwnProperty.call(caps, item.id) ? caps[item.id] : item.caption
+    }));
+}
+
 function updatePhotoCountUI() {
-  const isUserMode = userPhotos.length > 0;
-  activePhotos = isUserMode ? userPhotos : demoPhotos;
+  const hasManifest = presetManifest.length > 0;
+  const visiblePresets = hasManifest ? getVisiblePresets() : [];
+  const combined = visiblePresets.concat(userPhotos);
 
-  albumBtnLabel.textContent = isUserMode ? `相册 ${userPhotos.length}` : '相册';
-  demoBanner.hidden = isUserMode;
-  clearAllBtn.hidden = !isUserMode;
+  if (hasManifest) {
+    activePhotos = combined;
+  } else {
+    activePhotos = userPhotos.length > 0 ? userPhotos : demoPhotos;
+  }
 
-  if (isUserMode) {
-    const shown3D = Math.min(userPhotos.length, MAX_3D_PHOTOS);
-    albumSheetSubtitle.textContent = userPhotos.length > MAX_3D_PHOTOS
-      ? `共 ${userPhotos.length} 张，三维树中展示前 ${shown3D} 张`
-      : `已珍藏 ${userPhotos.length} 张照片`;
+  const realCount = combined.length;
+  const hasDeletedPresets = hasManifest && visiblePresets.length < presetManifest.length;
+
+  albumBtnLabel.textContent = realCount > 0 ? `相册 ${realCount}` : '相册';
+  demoBanner.hidden = hasManifest || userPhotos.length > 0;
+  restorePresetsBtn.hidden = !hasDeletedPresets;
+  clearAllBtn.hidden = realCount === 0;
+
+  if (realCount > 0) {
+    const shown3D = Math.min(realCount, MAX_3D_PHOTOS);
+    albumSheetSubtitle.textContent = realCount > MAX_3D_PHOTOS
+      ? `共 ${realCount} 张，三维树中展示前 ${shown3D} 张`
+      : `已珍藏 ${realCount} 张照片，可自由删除或继续上传`;
+  } else if (hasManifest) {
+    albumSheetSubtitle.textContent = '相册已清空，可上传新照片或恢复初始照片';
   } else {
     albumSheetSubtitle.textContent = '当前展示 16 张氛围示例，上传后自动替换';
   }
@@ -328,43 +359,80 @@ async function refreshScenePhotos() {
   await scene.setPhotos(activePhotos);
 }
 
-// Load saved settings & 100+ photos from IndexedDB on launch
+async function persistPresetState() {
+  try {
+    await setSetting('presetStateV1', presetState);
+  } catch {
+    // Ignore storage quota issues in private browsing
+  }
+}
+
+async function loadPresetManifest() {
+  try {
+    const manifestUrl = new URL('../photos/manifest.json', import.meta.url).href;
+    const res = await fetch(manifestUrl);
+    if (!res.ok) return [];
+    const list = await res.json();
+    if (!Array.isArray(list)) return [];
+    return list.map((item) => ({
+      id: item.id,
+      thumb: new URL(`../${item.thumb.replace(/^\.\//, '')}`, import.meta.url).href,
+      full: new URL(`../${item.full.replace(/^\.\//, '')}`, import.meta.url).href,
+      caption: item.caption || ''
+    }));
+  } catch {
+    return [];
+  }
+}
+
+// Load saved settings, built-in 26 preset photos & user-uploaded photos on launch
 async function hydrateFromStorage() {
   updateCountdown();
 
-  try {
-    const savedSettings = await getSetting('appSettingsV2', null);
-    if (savedSettings) {
-      // Upgrade legacy 'silver' key to default 'aurora' cleanly
-      if (savedSettings.palette === 'silver') savedSettings.palette = 'aurora';
-      Object.assign(settings, savedSettings);
-    }
-    const savedBgm = await getSetting('customBgmBlob', null);
-    if (savedBgm) {
-      audio.setCustomAudioBlob(savedBgm);
-      bgmStatusDesc.textContent = settings.bgmName ? `已载入：${settings.bgmName}` : '已载入自定义音乐';
-      resetBgmBtn.hidden = false;
-    }
+  const [manifestList] = await Promise.all([
+    loadPresetManifest(),
+    (async () => {
+      try {
+        const savedSettings = await getSetting('appSettingsV2', null);
+        if (savedSettings) {
+          if (savedSettings.palette === 'silver') savedSettings.palette = 'aurora';
+          Object.assign(settings, savedSettings);
+        }
+        const savedPresetState = await getSetting('presetStateV1', null);
+        if (savedPresetState && typeof savedPresetState === 'object') {
+          presetState = {
+            deletedIds: Array.isArray(savedPresetState.deletedIds) ? savedPresetState.deletedIds : [],
+            captions: savedPresetState.captions && typeof savedPresetState.captions === 'object' ? savedPresetState.captions : {}
+          };
+        }
+        const savedBgm = await getSetting('customBgmBlob', null);
+        if (savedBgm) {
+          audio.setCustomAudioBlob(savedBgm);
+          bgmStatusDesc.textContent = settings.bgmName ? `已载入：${settings.bgmName}` : '已载入自定义音乐';
+          resetBgmBtn.hidden = false;
+        }
 
-    // Apply loaded settings
-    greetingSub.textContent = settings.greeting;
-    greetingInput.value = settings.greeting;
-    scene.setPalette(settings.palette);
-    presetBtns.forEach((btn) => {
-      btn.setAttribute('aria-pressed', String(btn.dataset.palette === settings.palette));
-    });
-    scene.setAutoRotate(settings.autoRotate);
-    syncRotateUI();
-    scene.setShowSnow(settings.showSnow);
-    snowSwitch.setAttribute('aria-checked', String(settings.showSnow));
-    scene.setShowMeteors(settings.showMeteors);
-    meteorSwitch.setAttribute('aria-checked', String(settings.showMeteors));
+        greetingSub.textContent = settings.greeting;
+        greetingInput.value = settings.greeting;
+        scene.setPalette(settings.palette);
+        presetBtns.forEach((btn) => {
+          btn.setAttribute('aria-pressed', String(btn.dataset.palette === settings.palette));
+        });
+        scene.setAutoRotate(settings.autoRotate);
+        syncRotateUI();
+        scene.setShowSnow(settings.showSnow);
+        snowSwitch.setAttribute('aria-checked', String(settings.showSnow));
+        scene.setShowMeteors(settings.showMeteors);
+        meteorSwitch.setAttribute('aria-checked', String(settings.showMeteors));
 
-    userPhotos = await getAllPhotoMeta();
-  } catch (err) {
-    console.warn('IndexedDB unavailable, running in session mode:', err);
-  }
+        userPhotos = await getAllPhotoMeta();
+      } catch (err) {
+        console.warn('IndexedDB unavailable, running in session mode:', err);
+      }
+    })()
+  ]);
 
+  presetManifest = manifestList;
   await refreshScenePhotos();
 }
 
@@ -432,7 +500,8 @@ async function handlePhotoFiles(fileList) {
 
     if (newRecords.length) {
       userPhotos = userPhotos.concat(newRecords);
-      showProgress(`正在生成 ${userPhotos.length} 张星光拍立得`);
+      const totalNow = getVisiblePresets().length + userPhotos.length;
+      showProgress(`正在生成 ${totalNow} 张星光拍立得`);
       await new Promise((r) => requestAnimationFrame(r));
       await refreshScenePhotos();
 
@@ -454,6 +523,20 @@ function revokeLightboxUrl() {
   if (currentLightboxUrl) {
     URL.revokeObjectURL(currentLightboxUrl);
     currentLightboxUrl = null;
+  }
+}
+
+function preloadAdjacentPresets(idx) {
+  const len = activePhotos.length;
+  if (len <= 1) return;
+  for (const offset of [1, -1]) {
+    const neighbor = activePhotos[((idx + offset) % len + len) % len];
+    if (neighbor && neighbor.isPreset && neighbor.fullUrl && !preloadedFullUrls.has(neighbor.fullUrl)) {
+      preloadedFullUrls.add(neighbor.fullUrl);
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = neighbor.fullUrl;
+    }
   }
 }
 
@@ -482,6 +565,26 @@ async function renderLightboxPhoto(index, flipDir = 0) {
 
   if (photo.isDemo) {
     lightboxImg.src = photo.demoUrl;
+    return;
+  }
+
+  if (photo.isPreset) {
+    // Instant crisp thumb first (zero blank frame), then swap smoothly to 1680px full-res
+    if (preloadedFullUrls.has(photo.fullUrl)) {
+      lightboxImg.src = photo.fullUrl;
+    } else {
+      lightboxImg.src = photo.thumbUrl;
+      const hiImg = new Image();
+      hiImg.decoding = 'async';
+      hiImg.onload = () => {
+        preloadedFullUrls.add(photo.fullUrl);
+        if (activePhotos[currentLightboxIdx]?.id === photo.id) {
+          lightboxImg.src = photo.fullUrl;
+        }
+      };
+      hiImg.src = photo.fullUrl;
+    }
+    preloadAdjacentPresets(currentLightboxIdx);
     return;
   }
 
@@ -559,8 +662,14 @@ function renderAlbumGrid() {
   cleanupAlbumUrls();
   albumGrid.innerHTML = '';
 
-  const isUserMode = userPhotos.length > 0;
   const list = activePhotos;
+  if (!list.length) {
+    const empty = document.createElement('div');
+    empty.className = 'album-empty';
+    empty.textContent = '当前没有照片，点击上方“批量添加照片”或“恢复初始照片”即可装点圣诞树。';
+    albumGrid.appendChild(empty);
+    return;
+  }
 
   const frag = document.createDocumentFragment();
   list.forEach((photo, idx) => {
@@ -579,6 +688,8 @@ function renderAlbumGrid() {
 
     if (photo.isDemo) {
       img.src = photo.demoUrl;
+    } else if (photo.isPreset) {
+      img.src = photo.thumbUrl;
     } else if (photo.thumbBlob) {
       const url = URL.createObjectURL(photo.thumbBlob);
       albumThumbUrls.push(url);
@@ -592,7 +703,7 @@ function renderAlbumGrid() {
     });
     tile.appendChild(openBtn);
 
-    if (isUserMode) {
+    if (!photo.isDemo) {
       const delBtn = document.createElement('button');
       delBtn.type = 'button';
       delBtn.className = 'album-tile__del';
@@ -612,14 +723,24 @@ function renderAlbumGrid() {
 }
 
 async function removePhotoAt(idx) {
-  const target = userPhotos[idx];
-  if (!target) return;
-  try {
-    await deletePhotoById(target.id);
-  } catch {
-    // Ignore
+  const target = activePhotos[idx];
+  if (!target || target.isDemo) return;
+
+  if (target.isPreset) {
+    if (!presetState.deletedIds.includes(target.id)) {
+      presetState.deletedIds.push(target.id);
+    }
+    await persistPresetState();
+  } else {
+    try {
+      await deletePhotoById(target.id);
+    } catch {
+      // Ignore
+    }
+    const uIdx = userPhotos.findIndex((p) => p.id === target.id);
+    if (uIdx !== -1) userPhotos.splice(uIdx, 1);
   }
-  userPhotos.splice(idx, 1);
+
   await refreshScenePhotos();
   if (!albumSheet.hidden) {
     renderAlbumGrid();
@@ -706,6 +827,13 @@ albumSheet.addEventListener('click', (e) => {
   if (e.target === albumSheet) closeSheet(albumSheet);
 });
 
+restorePresetsBtn.addEventListener('click', async () => {
+  presetState.deletedIds = [];
+  await persistPresetState();
+  await refreshScenePhotos();
+  renderAlbumGrid();
+});
+
 clearAllBtn.addEventListener('click', async () => {
   if (!clearConfirmArmed) {
     clearConfirmArmed = true;
@@ -722,6 +850,10 @@ clearAllBtn.addEventListener('click', async () => {
     // Ignore
   }
   userPhotos = [];
+  if (presetManifest.length) {
+    presetState.deletedIds = presetManifest.map((item) => item.id);
+    await persistPresetState();
+  }
   await refreshScenePhotos();
   renderAlbumGrid();
 });
@@ -761,7 +893,10 @@ captionForm.addEventListener('submit', async (e) => {
   photo.caption = text;
   lightboxCaption.textContent = text || '圣诞夜的珍贵瞬间';
 
-  if (!photo.isDemo) {
+  if (photo.isPreset) {
+    presetState.captions[photo.id] = text;
+    await persistPresetState();
+  } else if (!photo.isDemo) {
     try {
       await updatePhotoCaption(photo.id, text);
     } catch {
@@ -775,10 +910,10 @@ deleteSingleBtn.addEventListener('click', async () => {
   const photo = activePhotos[currentLightboxIdx];
   if (!photo || photo.isDemo) return;
   await removePhotoAt(currentLightboxIdx);
-  if (userPhotos.length === 0) {
+  if (activePhotos.length === 0) {
     closeLightbox();
   } else {
-    renderLightboxPhoto(Math.min(currentLightboxIdx, userPhotos.length - 1));
+    renderLightboxPhoto(Math.min(currentLightboxIdx, activePhotos.length - 1));
   }
 });
 
@@ -861,6 +996,74 @@ window.addEventListener('keydown', (e) => {
     if (!lightbox.hidden) closeLightbox();
     else if (!albumSheet.hidden) closeSheet(albumSheet);
     else if (!settingsSheet.hidden) closeSheet(settingsSheet);
+  }
+});
+
+// iOS Home-Screen PWA Standalone Viewport & Safe-Area Healer
+// Eliminates the intermittent WebKit bug where standalone launch pushes the WebView down by
+// one status-bar height while CSS still applies env(safe-area-inset-top) and clips the bottom HUD.
+function syncStandaloneViewport() {
+  const activeTag = document.activeElement ? document.activeElement.tagName : '';
+  if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
+
+  const rootStyle = document.documentElement.style;
+  const vv = window.visualViewport;
+  const viewH = Math.round(vv ? vv.height : window.innerHeight);
+
+  if (viewH > 0) {
+    rootStyle.setProperty('--app-height', `${viewH}px`);
+  }
+
+  // Clear any transient launch-animation scroll offset
+  if (window.scrollY !== 0 || document.documentElement.scrollTop !== 0 || document.body.scrollTop !== 0) {
+    window.scrollTo(0, 0);
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+  }
+
+  // Detect iOS standalone double-safe-area race:
+  // When iOS WebKit mistakenly places the WebView below the Dynamic Island/status bar in portrait
+  // standalone mode, screen.height - viewH is ~44-70px even though env(safe-area-inset-top) stays ~59px.
+  const isStandalone =
+    window.navigator.standalone === true ||
+    window.matchMedia('(display-mode: standalone)').matches;
+  const isPortrait = viewH > window.innerWidth;
+
+  if (isStandalone && isPortrait && window.screen && window.screen.height) {
+    const screenH = Math.max(window.screen.height, window.screen.width);
+    const missingTopGap = screenH - viewH;
+    if (missingTopGap >= 36 && missingTopGap <= 96) {
+      rootStyle.setProperty('--safe-top', '0px');
+    } else {
+      rootStyle.removeProperty('--safe-top');
+    }
+  } else {
+    rootStyle.removeProperty('--safe-top');
+  }
+
+  if (scene && typeof scene.resize === 'function') {
+    scene.resize();
+  }
+}
+
+syncStandaloneViewport();
+window.setTimeout(syncStandaloneViewport, 120);
+window.setTimeout(syncStandaloneViewport, 400);
+window.setTimeout(syncStandaloneViewport, 850);
+window.addEventListener('resize', syncStandaloneViewport, { passive: true });
+window.addEventListener('orientationchange', () => window.setTimeout(syncStandaloneViewport, 150), { passive: true });
+window.addEventListener('pageshow', () => {
+  syncStandaloneViewport();
+  window.setTimeout(syncStandaloneViewport, 160);
+}, { passive: true });
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', syncStandaloneViewport, { passive: true });
+  window.visualViewport.addEventListener('scroll', syncStandaloneViewport, { passive: true });
+}
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) {
+    syncStandaloneViewport();
+    window.setTimeout(syncStandaloneViewport, 180);
   }
 });
 

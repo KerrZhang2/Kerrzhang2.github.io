@@ -104,6 +104,11 @@
   --dur-reveal: 900ms;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 
+  /* Safe-area & dynamic viewport tokens (heals iOS PWA standalone double-inset bug) */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --app-height: 100%;
+
   /* Layering */
   --z-canvas: 1;
   --z-hud: 10;

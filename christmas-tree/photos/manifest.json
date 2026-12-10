@@ -1,0 +1,158 @@
+[
+  {
+    "id": "preset_01",
+    "thumb": "./photos/thumb/01.jpg",
+    "full": "./photos/full/01.jpg",
+    "caption": "2026.07.09"
+  },
+  {
+    "id": "preset_02",
+    "thumb": "./photos/thumb/02.jpg",
+    "full": "./photos/full/02.jpg",
+    "caption": "2026.07.09"
+  },
+  {
+    "id": "preset_03",
+    "thumb": "./photos/thumb/03.jpg",
+    "full": "./photos/full/03.jpg",
+    "caption": "2026.07.10"
+  },
+  {
+    "id": "preset_04",
+    "thumb": "./photos/thumb/04.jpg",
+    "full": "./photos/full/04.jpg",
+    "caption": "2026.07.10"
+  },
+  {
+    "id": "preset_05",
+    "thumb": "./photos/thumb/05.jpg",
+    "full": "./photos/full/05.jpg",
+    "caption": "2026.07.11"
+  },
+  {
+    "id": "preset_06",
+    "thumb": "./photos/thumb/06.jpg",
+    "full": "./photos/full/06.jpg",
+    "caption": "2026.07.11"
+  },
+  {
+    "id": "preset_07",
+    "thumb": "./photos/thumb/07.jpg",
+    "full": "./photos/full/07.jpg",
+    "caption": "2026.07.11"
+  },
+  {
+    "id": "preset_08",
+    "thumb": "./photos/thumb/08.jpg",
+    "full": "./photos/full/08.jpg",
+    "caption": "2026.07.11"
+  },
+  {
+    "id": "preset_09",
+    "thumb": "./photos/thumb/09.jpg",
+    "full": "./photos/full/09.jpg",
+    "caption": "2026.07.11"
+  },
+  {
+    "id": "preset_10",
+    "thumb": "./photos/thumb/10.jpg",
+    "full": "./photos/full/10.jpg",
+    "caption": "2026.07.12"
+  },
+  {
+    "id": "preset_11",
+    "thumb": "./photos/thumb/11.jpg",
+    "full": "./photos/full/11.jpg",
+    "caption": "2026.07.13"
+  },
+  {
+    "id": "preset_12",
+    "thumb": "./photos/thumb/12.jpg",
+    "full": "./photos/full/12.jpg",
+    "caption": "2026.07.13"
+  },
+  {
+    "id": "preset_13",
+    "thumb": "./photos/thumb/13.jpg",
+    "full": "./photos/full/13.jpg",
+    "caption": "2026.07.13"
+  },
+  {
+    "id": "preset_14",
+    "thumb": "./photos/thumb/14.jpg",
+    "full": "./photos/full/14.jpg",
+    "caption": "2026.07.13"
+  },
+  {
+    "id": "preset_15",
+    "thumb": "./photos/thumb/15.jpg",
+    "full": "./photos/full/15.jpg",
+    "caption": "2026.07.13"
+  },
+  {
+    "id": "preset_16",
+    "thumb": "./photos/thumb/16.jpg",
+    "full": "./photos/full/16.jpg",
+    "caption": "2026.07.13"
+  },
+  {
+    "id": "preset_17",
+    "thumb": "./photos/thumb/17.jpg",
+    "full": "./photos/full/17.jpg",
+    "caption": "2026.07.14"
+  },
+  {
+    "id": "preset_18",
+    "thumb": "./photos/thumb/18.jpg",
+    "full": "./photos/full/18.jpg",
+    "caption": "2026.07.14"
+  },
+  {
+    "id": "preset_19",
+    "thumb": "./photos/thumb/19.jpg",
+    "full": "./photos/full/19.jpg",
+    "caption": "2026.07.15"
+  },
+  {
+    "id": "preset_20",
+    "thumb": "./photos/thumb/20.jpg",
+    "full": "./photos/full/20.jpg",
+    "caption": "2026.07.15"
+  },
+  {
+    "id": "preset_21",
+    "thumb": "./photos/thumb/21.jpg",
+    "full": "./photos/full/21.jpg",
+    "caption": "2026.07.17"
+  },
+  {
+    "id": "preset_22",
+    "thumb": "./photos/thumb/22.jpg",
+    "full": "./photos/full/22.jpg",
+    "caption": "2026.07.17"
+  },
+  {
+    "id": "preset_23",
+    "thumb": "./photos/thumb/23.jpg",
+    "full": "./photos/full/23.jpg",
+    "caption": "2026.07.17"
+  },
+  {
+    "id": "preset_24",
+    "thumb": "./photos/thumb/24.jpg",
+    "full": "./photos/full/24.jpg",
+    "caption": "2026.07.26"
+  },
+  {
+    "id": "preset_25",
+    "thumb": "./photos/thumb/25.jpg",
+    "full": "./photos/full/25.jpg",
+    "caption": "2026.07.26"
+  },
+  {
+    "id": "preset_26",
+    "thumb": "./photos/thumb/26.jpg",
+    "full": "./photos/full/26.jpg",
+    "caption": "2026.07.27"
+  }
+]

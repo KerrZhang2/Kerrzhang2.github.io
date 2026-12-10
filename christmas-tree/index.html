@@ -3,9 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="圣诞树">
   <meta name="theme-color" content="#020408">
+  <link rel="manifest" href="./manifest.json">
   <meta name="description" content="手机端交互式三维粒子圣诞树与星空拍立得相册，支持粒子逐层构建开场、极光背景、上传上百张照片与手势散开聚合。">
   <title>Merry Christmas 极光星空圣诞树</title>
   <script>document.documentElement.classList.add('js');</script>
@@ -234,11 +237,12 @@
           </button>
         </div>
         <div class="sheet__body">
-          <div class="demo-banner" id="demoBanner">
-            <span>上传你的照片后将自动替换示例画面，支持一次多选上百张并保存在本机。</span>
+          <div class="demo-banner" id="demoBanner" hidden>
+            <span>上传你的照片后将自动加入圣诞树，支持一次多选并保存在本机。</span>
           </div>
           <div class="album-toolbar">
             <button type="button" class="pill-btn pill-btn--primary" id="albumAddBtn">批量添加照片</button>
+            <button type="button" class="pill-btn pill-btn--ghost" id="restorePresetsBtn" hidden>恢复初始照片</button>
             <button type="button" class="pill-btn pill-btn--ghost" id="clearAllBtn" hidden>清空全部</button>
           </div>
           <div class="album-grid" id="albumGrid"></div>
