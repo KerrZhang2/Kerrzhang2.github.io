@@ -7,10 +7,12 @@
 /* Mobile-only full-bleed stage pinned cleanly to viewport edges */
 .app-stage {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
   width: 100%;
   max-width: 480px;
-  height: 100%;
+  height: var(--app-height, 100%);
   margin-inline: auto;
   overflow: hidden;
   background-color: var(--color-paper);
@@ -48,7 +50,7 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-sm);
-  padding-top: calc(var(--safe-top) + var(--space-sm));
+  padding-top: calc(var(--safe-top) * 1.25 + var(--space-md));
   padding-inline: var(--space-lg);
   padding-bottom: var(--space-xs);
   pointer-events: none;
@@ -149,7 +151,7 @@
 /* Minimal Glowing Hand-Skeleton PIP (echoes Video 1 top-right gesture box) */
 .gesture-pip {
   position: absolute;
-  top: calc(var(--safe-top) + 56px);
+  top: calc(var(--safe-top) * 1.25 + 62px);
   right: var(--space-lg);
   z-index: var(--z-pip);
   width: 118px;
@@ -385,7 +387,7 @@
 /* Upload Progress Pill */
 .progress-pill {
   position: fixed;
-  top: calc(var(--safe-top) + 56px);
+  top: calc(var(--safe-top) * 1.25 + 62px);
   left: 50%;
   z-index: var(--z-toast);
   transform: translate(-50%, -12px);
@@ -431,7 +433,10 @@
 /* Polaroid Lightbox Overlay (matching video 00:05–00:07) */
 .lightbox {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--app-height, 100%);
   z-index: var(--z-lightbox);
   display: flex;
   flex-direction: column;
@@ -439,7 +444,7 @@
   justify-content: flex-start;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: calc(var(--safe-top) + 60px) var(--space-lg) calc(var(--safe-bottom) + var(--space-xl));
+  padding: calc(var(--safe-top) * 1.25 + 64px) var(--space-lg) calc(var(--safe-bottom) + var(--space-xl));
   background-color: var(--color-paper-backdrop);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
@@ -455,7 +460,7 @@
 
 .lightbox__header {
   position: fixed;
-  top: calc(var(--safe-top) + var(--space-sm));
+  top: calc(var(--safe-top) * 1.25 + var(--space-md));
   left: var(--space-lg);
   right: var(--space-lg);
   z-index: 2;
@@ -673,7 +678,10 @@
 /* Bottom Sheets (Album Manager & Settings) */
 .sheet-backdrop {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--app-height, 100%);
   z-index: var(--z-sheet);
   display: flex;
   align-items: flex-end;

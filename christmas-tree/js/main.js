@@ -999,7 +999,18 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-// Keep iOS PWA scroll offset pinned at 0 without overriding native env(safe-area-inset-top)
+// Pin iOS standalone scroll at 0 and heal the black-translucent WebKit bug where
+// height:100% stops safe-area-inset-top (~59px) short of the screen bottom (NEVER alters --safe-top).
+let safeTopProbe = null;
+function measureSafeTopPx() {
+  if (!safeTopProbe) {
+    safeTopProbe = document.createElement('div');
+    safeTopProbe.style.cssText = 'position:fixed;top:0;left:0;width:0;height:env(safe-area-inset-top, 0px);pointer-events:none;visibility:hidden;';
+    document.body.appendChild(safeTopProbe);
+  }
+  return safeTopProbe.getBoundingClientRect().height || 0;
+}
+
 function syncStandaloneViewport() {
   const activeTag = document.activeElement ? document.activeElement.tagName : '';
   if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
@@ -1008,6 +1019,27 @@ function syncStandaloneViewport() {
     window.scrollTo(0, 0);
     document.documentElement.scrollTop = 0;
     document.body.scrollTop = 0;
+  }
+
+  const isStandalone = window.navigator.standalone === true ||
+    window.matchMedia('(display-mode: standalone)').matches;
+  const root = document.documentElement;
+
+  if (isStandalone) {
+    const safeTop = measureSafeTopPx();
+    const screenH = window.screen ? Math.max(window.screen.height, window.screen.width) : 0;
+    const isPortrait = window.innerHeight >= window.innerWidth;
+    const bottomGap = isPortrait && screenH ? (screenH - window.innerHeight) : 0;
+
+    // Only extend to full screen height when cached black-translucent PWA starts at y=0
+    // (safeTop >= 35) yet WebKit reports innerHeight cut short by ~safeTop at the bottom.
+    if (safeTop >= 35 && bottomGap >= 35 && Math.abs(bottomGap - safeTop) <= 22) {
+      root.style.setProperty('--app-height', `${screenH}px`);
+    } else {
+      root.style.removeProperty('--app-height');
+    }
+  } else {
+    root.style.removeProperty('--app-height');
   }
 
   if (scene && typeof scene.resize === 'function') {
